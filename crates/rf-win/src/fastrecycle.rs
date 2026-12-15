@@ -58,42 +58,63 @@ fn six_of(mut n: u64) -> String {
         .collect()
 }
 
+/// Whether the attributes say the content lives only in the cloud (OneDrive and the like). Moving such an item out of
+/// its sync folder makes Windows fetch the whole content first (issue 2833).
+fn online_only(attrs: u32) -> bool {
+    // FILE_ATTRIBUTE_OFFLINE and FILE_ATTRIBUTE_RECALL_ON_OPEN and FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+    attrs & (0x1000 | 0x40000 | 0x400000) != 0
+}
+
+fn attrs_of(m: &std::fs::Metadata) -> u32 {
+    use std::os::windows::fs::MetadataExt;
+    m.file_attributes()
+}
+
 /// Bytes in a file or a folder and everything under it (links and junctions are not followed: their targets are not moved).
-fn size_of(p: &Path) -> u64 {
-    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
-    if !m.is_dir() {
-        return m.len();
+/// The second answer says whether the item or anything under it lives only in the cloud. Such a folder is not entered.
+fn size_of(p: &Path) -> (u64, bool) {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return (0, false) };
+    let cloud = online_only(attrs_of(&m));
+    if !m.is_dir() || cloud {
+        return (m.len(), cloud);
     }
     let mut total = 0;
+    let mut cloud = false;
     let mut stack = vec![p.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             // (on Windows the entry's metadata comes from the directory listing itself: no extra call per file)
             let Ok(m) = e.metadata() else { continue };
-            if m.is_dir() && !m.file_type().is_symlink() {
+            let entry_cloud = online_only(attrs_of(&m));
+            cloud |= entry_cloud;
+            if m.is_dir() && !m.file_type().is_symlink() && !entry_cloud {
                 stack.push(e.path());
             } else {
                 total += m.len();
             }
         }
     }
-    total
+    (total, cloud)
 }
 
 /// [`size_of`] with a folder's subfolders shared among a few threads (20 subfolders of 1,000 files: 4.5 ms on one thread, 2.1 ms
 /// on eight).
-fn size_of_parallel(p: &Path) -> u64 {
-    let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
-    if !m.is_dir() {
-        return m.len();
+fn size_of_parallel(p: &Path) -> (u64, bool) {
+    let Ok(m) = std::fs::symlink_metadata(p) else { return (0, false) };
+    let cloud = online_only(attrs_of(&m));
+    if !m.is_dir() || cloud {
+        return (m.len(), cloud);
     }
-    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
+    let Ok(rd) = std::fs::read_dir(p) else { return (0, false) };
     let mut total = 0;
+    let mut cloud = false;
     let mut dirs = Vec::new();
     for e in rd.flatten() {
         let Ok(m) = e.metadata() else { continue };
-        if m.is_dir() && !m.file_type().is_symlink() {
+        let entry_cloud = online_only(attrs_of(&m));
+        cloud |= entry_cloud;
+        if m.is_dir() && !m.file_type().is_symlink() && !entry_cloud {
             dirs.push(e.path());
         } else {
             total += m.len();
@@ -101,14 +122,18 @@ fn size_of_parallel(p: &Path) -> u64 {
     }
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(8).min(dirs.len());
     if threads <= 1 {
-        return total + dirs.iter().map(|d| size_of(d)).sum::<u64>();
+        let (bytes, inner_cloud) = dirs.iter().map(|d| size_of(d)).fold((0, false), |(b, c), (db, dc)| (b + db, c || dc));
+        return (total + bytes, cloud || inner_cloud);
     }
     let groups: Vec<&[PathBuf]> = dirs.chunks(dirs.len().div_ceil(threads)).collect();
-    total
-        + std::thread::scope(|s| {
-            let handles: Vec<_> = groups.into_iter().map(|g| s.spawn(move || g.iter().map(|d| size_of(d)).sum::<u64>())).collect();
-            handles.into_iter().map(|h| h.join().unwrap_or(0)).sum::<u64>()
-        })
+    let (bytes, inner_cloud) = std::thread::scope(|s| {
+        let handles: Vec<_> = groups
+            .into_iter()
+            .map(|g| s.spawn(move || g.iter().map(|d| size_of(d)).fold((0, false), |(b, c), (db, dc)| (b + db, c || dc))))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap_or((0, false))).fold((0, false), |(b, c), (db, dc)| (b + db, c || dc))
+    });
+    (total + bytes, cloud || inner_cloud)
 }
 
 /// `X:\` of a plain drive-letter path, `None` for anything else (a share, a device path).
@@ -200,14 +225,27 @@ pub fn recycle(paths: &[PathBuf], tracker: &Arc<Tracker>) -> Vec<PathBuf> {
     // The items' sizes (a walk of every file under them, on a few threads) and what the bin already holds, read from its own
     // records: Windows' count of it (SHQueryRecycleBinW) took 3 to 7 ms, the longest step before the first rename, which is when the
     // items leave the folder (Arke's Recycle Bin race, 2026-12-08: 20,000 files in 18 ms against our 27)
-    let sizes: Vec<u64> = paths.iter().map(|p| size_of_parallel(p)).collect();
+    let sizes: Vec<(u64, bool)> = paths.iter().map(|p| size_of_parallel(p)).collect();
     let settings = crate::organize::bin_settings(Path::new(&root));
     let Some(already) = held_in(&bin).or_else(|| bin_size(&root)) else { return all() };
-    if !crate::organize::bin_accepts(settings, already + sizes.iter().sum::<u64>()) {
+    if !crate::organize::bin_accepts(settings, already + sizes.iter().filter(|(_, cloud)| !cloud).map(|(size, _)| size).sum::<u64>()) {
         return all();
     }
-
-    recycle_to_bin_dir(paths, &sizes, &bin, true, tracker)
+    let mut local_paths = Vec::with_capacity(paths.len());
+    let mut local_sizes = Vec::with_capacity(paths.len());
+    let mut cloud_rest = Vec::new();
+    for (p, &(size, cloud)) in paths.iter().zip(&sizes) {
+        if cloud {
+            // The Windows engine takes it: renaming it into the bin would fetch its whole content first (issue 2833).
+            cloud_rest.push(p.clone());
+        } else {
+            local_paths.push(p.clone());
+            local_sizes.push(size);
+        }
+    }
+    let mut rest = recycle_to_bin_dir(&local_paths, &local_sizes, &bin, true, tracker);
+    rest.extend(cloud_rest);
+    rest
 }
 
 /// Moves `paths` into `bin` using Windows' v2 `$I`/`$R` Recycle Bin format, recording `(original, $R_path)`
@@ -266,7 +304,7 @@ pub fn bin_refuses_any(paths: &[PathBuf]) -> bool {
             return true;
         }
         let settings = crate::organize::bin_settings(p);
-        settings.disabled || settings.max_bytes.is_some_and(|_| bin_refuses(settings, true, size_of(p)))
+        settings.disabled || settings.max_bytes.is_some_and(|_| bin_refuses(settings, true, size_of(p).0))
     })
 }
 
@@ -365,8 +403,18 @@ mod tests {
         }
         std::fs::write(tree.join("top.bin"), [1u8; 7]).unwrap();
         assert_eq!(super::size_of_parallel(&tree), super::size_of(&tree));
-        assert_eq!(super::size_of(&tree), 7 + (100 + 101 + 102 + 103 + 104) + 5 * 10);
+        assert_eq!(super::size_of(&tree), (7 + (100 + 101 + 102 + 103 + 104) + 5 * 10, false));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Issue 2833: an online only file was downloaded before it reached the bin.
+    #[test]
+    fn online_only_attributes_are_known() {
+        assert!(super::online_only(0x400000));
+        assert!(super::online_only(0x40000 | 0x20));
+        assert!(super::online_only(0x1000));
+        assert!(!super::online_only(0x20));
+        assert!(!super::online_only(0));
     }
 
     /// Issue 1442: the card said "moving to the Recycle Bin" while Windows asked to delete an item permanently.
