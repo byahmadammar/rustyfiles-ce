@@ -188,6 +188,12 @@ impl TagStore {
         }
     }
 
+    /// The tagged paths at or under one of `roots` (what a move of `roots` would carry along).
+    pub fn under(&self, roots: &[PathBuf]) -> Vec<PathBuf> {
+        let roots: Vec<String> = roots.iter().map(|r| key(r)).collect();
+        self.items.iter().filter(|(k, _)| roots.iter().any(|r| is_at_or_under(k, r))).map(|(_, v)| v.path.clone()).collect()
+    }
+
     /// Keep tags when a file is renamed/moved inside the app.
     pub fn moved(&mut self, from: &Path, to: &Path) {
         if let Some(mut v) = self.items.remove(&key(from)) {
@@ -239,9 +245,94 @@ impl TagStore {
     }
 }
 
+/// Whether the key `k` is the key `root` or lies under it (both as [`key`] makes them).
+fn is_at_or_under(k: &str, root: &str) -> bool {
+    k == root || k.strip_prefix(root).is_some_and(|rest| root.ends_with('\\') || rest.starts_with('\\'))
+}
+
+/// Where tagged items went in a move: for each of `tagged`, its new path as the engine's (source, result) `pairs` tell it; an item
+/// no pair speaks of is left out.
+pub fn moved_to(tagged: &[PathBuf], pairs: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
+    if tagged.is_empty() {
+        return Vec::new();
+    }
+    let keyed: Vec<(String, &PathBuf, &PathBuf)> = pairs.iter().map(|(src, dst)| (key(src), src, dst)).collect();
+    let depth = |p: &Path| p.components().count();
+    let mut out = Vec::new();
+    for item in tagged {
+        let k = key(item);
+        let mut above: Option<(&PathBuf, &PathBuf)> = None;
+        let mut inside: Option<(&PathBuf, &PathBuf)> = None;
+        let mut exact: Option<&PathBuf> = None;
+        for (sk, src, dst) in keyed.iter().map(|(sk, src, dst)| (sk, *src, *dst)) {
+            if *sk == k {
+                exact = Some(dst);
+                break;
+            }
+            if is_at_or_under(&k, sk) {
+                if above.is_none_or(|(s, _)| depth(src) > depth(s)) {
+                    above = Some((src, dst));
+                }
+            } else if inside.is_none() && is_at_or_under(sk, &k) {
+                inside = Some((src, dst));
+            }
+        }
+        let to = if let Some(dst) = exact {
+            Some(dst.clone())
+        } else if let Some((src, dst)) = above {
+            Some(item.components().skip(depth(src)).fold(dst.clone(), |p, c| p.join(c)))
+        } else if let Some((src, dst)) = inside {
+            let down = depth(src).saturating_sub(depth(item));
+            dst.ancestors().nth(down).filter(|p| depth(p) > 1).map(Path::to_path_buf)
+        } else {
+            None
+        };
+        if let Some(to) = to
+            && key(&to) != k
+        {
+            out.push((item.clone(), to));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]
+    fn tags_follow_a_move_in_each_shape_the_engine_reports_it() {
+        let p = |s: &str| PathBuf::from(s);
+        let mut t = TagStore::default();
+        t.toggle(&[p(r"C:\A\one.txt"), p(r"C:\A\Folder"), p(r"C:\A\Folder\sub\deep.txt"), p(r"C:\A\Split"), p(r"C:\AB\other.txt")], 5);
+        let tagged = t.under(&[p(r"c:\a\ONE.txt"), p(r"C:\A\Folder"), p(r"C:\A\Split")]);
+        assert_eq!(tagged.len(), 4);
+        let pairs = [
+            (p(r"C:\A\one.txt"), p(r"D:\Dest\one (2).txt")),
+            (p(r"C:\A\Folder"), p(r"D:\Dest\Folder")),
+            (p(r"C:\A\Split\x\y.bin"), p(r"D:\Dest\Split\x\y.bin")),
+        ];
+        let mut went = moved_to(&tagged, &pairs);
+        went.sort();
+        assert_eq!(
+            went,
+            vec![
+                (p(r"C:\A\Folder"), p(r"D:\Dest\Folder")),
+                (p(r"C:\A\Folder\sub\deep.txt"), p(r"D:\Dest\Folder\sub\deep.txt")),
+                (p(r"C:\A\Split"), p(r"D:\Dest\Split")),
+                (p(r"C:\A\one.txt"), p(r"D:\Dest\one (2).txt")),
+            ]
+        );
+        for (from, to) in &went {
+            t.moved(from, to);
+        }
+        let mut now: Vec<String> = t.paths_with(5).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        now.sort();
+        assert_eq!(now, [r"C:\AB\other.txt", r"D:\Dest\Folder", r"D:\Dest\Folder\sub\deep.txt", r"D:\Dest\Split", r"D:\Dest\one (2).txt"]);
+        assert!(moved_to(&[], &pairs).is_empty());
+        assert!(moved_to(&[p(r"C:\Elsewhere\z.txt")], &pairs).is_empty());
+    }
 
     #[test]
     #[cfg_attr(not(windows), ignore = "Windows paths and APIs; a Unix test comes when the Mac port uses this")]

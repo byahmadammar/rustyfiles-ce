@@ -1325,7 +1325,12 @@ fn transfer_now_with_post_opts(
     let landed = arrived.clone();
     let top = dest.clone();
     let (reread, noted) = reread_after();
+    // A tag follows its item across a move (`cae4d269` adapted to `execute_tracked_transfer_worker`).
+    let tagged = if kind == Transfer::Move { crate::tags::under(cx, &sources) } else { Vec::new() };
+    let tag_moves = Arc::new(std::sync::Mutex::new(Vec::<(std::path::PathBuf, std::path::PathBuf)>::new()));
+    let tags_went = tag_moves.clone();
     let on_done: OnDone = Box::new(move |_, cx: &mut App| {
+        crate::tags::follow(cx, &std::mem::take(&mut *tag_moves.lock().unwrap()));
         if let Some(f) = after {
             f(std::mem::take(&mut *arrived.lock().unwrap()), cx);
         }
@@ -1352,7 +1357,7 @@ fn transfer_now_with_post_opts(
         );
         let _arriving = Arriving::bringing(&dest, &sources);
         noted.note(kind, &sources, &dest);
-        execute_tracked_transfer_worker(
+        let r = execute_tracked_transfer_worker(
             kind,
             &sources,
             &top,
@@ -1366,7 +1371,12 @@ fn transfer_now_with_post_opts(
             &marker,
             post_pairs,
             rf_win::fastcopy::same_volume_paths,
-        )
+        );
+        if kind == Transfer::Move && !tagged.is_empty() {
+            let pairs = t.results.lock().unwrap().clone();
+            *tags_went.lock().unwrap() = rf_core::tags::moved_to(&tagged, &pairs);
+        }
+        r
     }, Some(on_done));
     set_extras(cx, id, Some(words), Some(open_dest), record.then_some(mark));
     set_names(cx, id, &listed);

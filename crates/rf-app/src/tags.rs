@@ -16,6 +16,18 @@ pub fn load() -> Tags {
     Tags(path().map(|p| TagStore::load(&p)).unwrap_or_default())
 }
 
+/// The tagged paths at or under `roots`: what a move of them has to carry along (asked before the move starts).
+pub fn under(cx: &App, roots: &[PathBuf]) -> Vec<PathBuf> {
+    cx.try_global::<Tags>().map(|t| t.0.under(roots)).unwrap_or_default()
+}
+
+/// Tags go where a finished move took their items (`moves` from `rf_core::tags::moved_to`).
+pub fn follow(cx: &mut App, moves: &[(PathBuf, PathBuf)]) {
+    if !moves.is_empty() {
+        update(cx, |t| moves.iter().for_each(|(from, to)| t.moved(from, to)));
+    }
+}
+
 pub fn update(cx: &mut App, f: impl FnOnce(&mut TagStore)) {
     static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     cx.update_global::<Tags, _>(|t, _| f(&mut t.0));
