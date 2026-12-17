@@ -8187,7 +8187,13 @@ impl FolderView {
         if let Location::Search { root, .. } = self.location() {
             authorize_folder_search_target(self.search_origin_of_entry(ei), &path, root).ok()?;
         }
-        Some((path, e.clone()))
+        let mut e = e.clone();
+        if let Some((old, new)) = &self.renamed
+            && *e.name == **old
+        {
+            e.name = new.clone();
+        }
+        Some((path, e))
     }
 
     pub(crate) fn entry(&self, ei: u32) -> &Entry {

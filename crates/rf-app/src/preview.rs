@@ -237,6 +237,24 @@ fn pane_ask_px(e: &Entry, want: u32) -> u32 {
     if icons::has_own_icon(e) { want.min(256) } else { want }
 }
 
+/// What [`Preview::set_target`] does with the item the workspace now points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TargetDecision {
+    Same,
+    Renamed,
+    New,
+}
+
+fn target_decision(shown: &Option<(PathBuf, Entry)>, next: &Option<(PathBuf, Entry)>) -> TargetDecision {
+    match (shown, next) {
+        (Some((a, ea)), Some((b, eb))) if a == b && ea.modified_ms == eb.modified_ms && ea.size == eb.size => {
+            if ea.shown() == eb.shown() { TargetDecision::Same } else { TargetDecision::Renamed }
+        }
+        (None, None) => TargetDecision::Same,
+        _ => TargetDecision::New,
+    }
+}
+
 impl Preview {
     pub fn new(images: Entity<ImageCache>, cx: &mut Context<Self>) -> Self {
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
@@ -937,13 +955,16 @@ impl Preview {
 
     /// Called by the workspace whenever the focused item may have changed.
     pub fn set_target(&mut self, target: Option<(PathBuf, Entry)>, cx: &mut Context<Self>) {
-        let same = match (&self.target, &target) {
-            (Some((a, ea)), Some((b, eb))) => a == b && ea.modified_ms == eb.modified_ms && ea.size == eb.size,
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
-            return;
+        match target_decision(&self.target, &target) {
+            TargetDecision::Same => return,
+            TargetDecision::Renamed => {
+                if let (Some((_, eb)), Some((_, stored))) = (&target, &mut self.target) {
+                    *stored = eb.clone();
+                }
+                cx.notify();
+                return;
+            }
+            TargetDecision::New => {}
         }
         self.target = target;
         self.changed_at = std::time::Instant::now();
@@ -1899,5 +1920,22 @@ mod tests {
             assert!(!has_picture_to_ask(&e), "{}", e.name);
             assert_eq!(pane_ask_px(&e, 384), 384, "{}", e.name);
         }
+    }
+
+    #[test]
+    fn a_renamed_entry_at_the_same_path_refreshes_instead_of_reloading() {
+        use super::{TargetDecision, target_decision};
+        use std::path::PathBuf;
+        let path = PathBuf::from(r"C:\media\name1.mp4");
+        let shown = Some((path.clone(), Entry::new("name0.mp4", EntryKind::File, 4096, 100, 0, 0)));
+        let renamed = Some((path.clone(), Entry::new("name1.mp4", EntryKind::File, 4096, 100, 0, 0)));
+        assert_eq!(target_decision(&shown, &renamed), TargetDecision::Renamed);
+        let same = Some((path.clone(), Entry::new("name1.mp4", EntryKind::File, 4096, 100, 0, 0)));
+        assert_eq!(target_decision(&same, &same), TargetDecision::Same);
+        let grown = Some((path.clone(), Entry::new("name1.mp4", EntryKind::File, 8192, 100, 0, 0)));
+        assert_eq!(target_decision(&same, &grown), TargetDecision::New);
+        let other = Some((PathBuf::from(r"C:\media\other.mp4"), Entry::new("other.mp4", EntryKind::File, 4096, 100, 0, 0)));
+        assert_eq!(target_decision(&same, &other), TargetDecision::New);
+        assert_eq!(target_decision(&None, &None), TargetDecision::Same);
     }
 }
