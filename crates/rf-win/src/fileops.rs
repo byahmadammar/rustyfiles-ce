@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::ERROR_CANCELLED;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{
-    COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI,
+    COPYENGINE_E_ACCESS_DENIED_DEST, COPYENGINE_E_ACCESS_DENIED_SRC, COPYENGINE_E_USER_CANCELLED, FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI,
     FOF_RENAMEONCOLLISION, FOFX_ADDUNDORECORD, FOFX_RECYCLEONDELETE, FOFX_SHOWELEVATIONPROMPT, FileOperation, IFileOperation,
     IShellItem, SHCreateItemFromParsingName,
 };
@@ -158,6 +158,24 @@ fn declined(hr: HRESULT) -> bool {
     hr == ERROR_CANCELLED.to_hresult() || hr == COPYENGINE_E_USER_CANCELLED
 }
 
+/// The item needs rights this process does not have: the pass with the engine's own windows asks for them (the administrator
+/// window, then UAC). `COPYENGINE_E_ACCESS_DENIED_SRC` is what a file in Program Files gets in the quiet pass.
+fn needs_rights(hr: HRESULT) -> bool {
+    hr == COPYENGINE_E_ACCESS_DENIED_SRC || hr == COPYENGINE_E_ACCESS_DENIED_DEST || hr == HRESULT(0x80070005_u32 as i32) || hr == HRESULT(0x800702E4_u32 as i32)
+}
+
+/// Whether the quiet pass's outcome is final, so that nothing is tried again: the user declined a question of the engine's, or
+/// the engine aborted for a reason no second pass cures. Issue 3622 (1.3.0): every aborted pass counted as a decline, and a quiet
+/// pass that meets a file in Program Files is aborted too (measured: `Ok(false)` with 0x80270021, `denied_delete_quiet_look`), so
+/// such a delete ended as "Cancelled" with no administrator question at all. An item that needs rights, or one another program
+/// holds, goes on to the next pass as it did before 1.3.0.
+fn final_after_quiet(aborted: bool, failures: &[HRESULT]) -> bool {
+    if failures.iter().any(|h| declined(*h)) {
+        return true;
+    }
+    aborted && !failures.iter().any(|h| needs_rights(*h) || in_use(*h))
+}
+
 /// A delete or a move with the shell's error windows off (`FOF_NOERRORUI`). When items another program holds were left, the app is
 /// asked (`Tracker::in_use`, its own "in use" window, which may close those programs) and the items still there are tried again;
 /// when other items failed (one that needs administrator rights), the ones still there go once more through the engine with its own
@@ -180,7 +198,10 @@ fn quietly(
         // The user said "No" to the engine's own question (issue 2832: a file too large for the Recycle Bin is asked "permanently
         // delete?", and "No" or a closed window came back here to be retried with "yes to all" below: the file was deleted for
         // good). A decline is final: what is left stays where it is. (`Ok(false)` is the engine's "operations were aborted".)
-        if matches!(&r, Ok(false)) || failures.iter().any(|(h, _)| declined(*h)) {
+        // An aborted pass is NOT a decline when what stopped it is an item the next pass can still do (issue 3622, see
+        // `final_after_quiet`).
+        let codes: Vec<HRESULT> = failures.iter().map(|(h, _)| *h).collect();
+        if final_after_quiet(matches!(&r, Ok(false)), &codes) {
             return r;
         }
         let left: Vec<PathBuf> = items.iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).cloned().collect();
@@ -907,6 +928,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Issue 3622: a quiet pass the engine aborted over an item that needs administrator rights (or one in use) is not final: the
+    /// pass with the administrator question follows. A decline stays final, and so does an abort for any other reason.
+    #[test]
+    fn an_abort_over_missing_rights_is_tried_again_with_the_question() {
+        let denied_src = HRESULT(0x80270021_u32 as i32);
+        assert!(!final_after_quiet(true, &[denied_src]), "a file in Program Files: as measured in the quiet pass");
+        assert!(!final_after_quiet(true, &[HRESULT(0x80070005_u32 as i32)]));
+        assert!(!final_after_quiet(true, &[HRESULT(0x80070020_u32 as i32)]), "held by another program: the in-use question");
+        assert!(!final_after_quiet(false, &[denied_src]));
+        assert!(final_after_quiet(true, &[COPYENGINE_E_USER_CANCELLED]), "issue 2832: No to the engine's question");
+        assert!(final_after_quiet(true, &[COPYENGINE_E_USER_CANCELLED, denied_src]), "a decline wins");
+        assert!(final_after_quiet(false, &[ERROR_CANCELLED.to_hresult()]));
+        assert!(final_after_quiet(true, &[HRESULT(0x80004005_u32 as i32)]), "aborted for a reason no second pass cures");
+        assert!(!final_after_quiet(false, &[HRESULT(0x80004005_u32 as i32)]));
+    }
+
     /// Issue 2832: the engine's "permanently delete?" answered "No" must be known from a failure worth retrying (an item another
     /// program holds, one that needs administrator rights), or the retry deleted the file for good.
     #[test]
@@ -1119,6 +1156,37 @@ mod tests {
         });
         assert!(!d.join("tree").exists() && !d.join("lone.txt").exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Issue 3622: what the QUIET pass of a delete (error windows off, no elevation flag: nothing is asked, no UAC) reports for an
+    /// item the user may not delete. The item is a temp file with a deny rule for Delete, the nearest thing to a file in Program
+    /// Files that needs no administrator rights to set up. A look:
+    /// `cargo test -p rf-win --lib fileops::tests::denied_delete_quiet_look -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn denied_delete_quiet_look() {
+        let dir = std::env::temp_dir().join(format!("rf-3622-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("kept.txt");
+        std::fs::write(&file, "x").unwrap();
+        let me = std::env::var("USERNAME").unwrap();
+        let icacls = |args: &[&str]| std::process::Command::new("icacls").args(args).output().map(|o| o.status.success()).unwrap_or(false);
+        assert!(icacls(&[file.to_str().unwrap(), "/deny", &format!("{me}:(DE)")]));
+        assert!(icacls(&[dir.to_str().unwrap(), "/deny", &format!("{me}:(DC)")]));
+        for (name, flags) in [("permanent", FOF_NOCONFIRMATION.0 as u32), ("recycle", recycle_flags())] {
+            let tracker = quiet_tracker();
+            let (t, f) = (tracker.clone(), file.clone());
+            let r = engine(Op::PermanentDelete, move |life| {
+                let op = new_op(flags | FOF_NOERRORUI.0 as u32)?;
+                unsafe { op.DeleteItem(&item(&f)?, None)? };
+                perform_tracked(&op, t, life)
+            });
+            let failures: Vec<String> = tracker.failures.lock().unwrap().iter().map(|(h, _)| format!("{:#010x}", h.0 as u32)).collect();
+            println!("{name}: result {r:?}, failures {failures:?}, declined {:?}, still there {}", tracker.failures.lock().unwrap().iter().map(|(h, _)| declined(*h)).collect::<Vec<_>>(), file.exists());
+        }
+        let _ = icacls(&[dir.to_str().unwrap(), "/remove:d", &me]);
+        let _ = icacls(&[file.to_str().unwrap(), "/remove:d", &me]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Issue 187: what the shell's engine shows when a copy into a protected folder needs administrator rights, and whether that
