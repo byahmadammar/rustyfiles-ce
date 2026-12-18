@@ -6,7 +6,8 @@ use windows::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND, GetLastError,
 };
 use windows::Win32::Storage::FileSystem::{
-    FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExSearchLimitToDirectories, FindExSearchNameMatch, FindFirstFileExW,
+    FIND_FIRST_EX_FLAGS, FIND_FIRST_EX_LARGE_FETCH, FindClose, FindExInfoBasic, FindExInfoStandard, FindExSearchLimitToDirectories, FindExSearchNameMatch,
+    FindFirstFileExW,
     FindNextFileW, WIN32_FIND_DATAW,
 };
 use windows::core::PCWSTR;
@@ -106,7 +107,20 @@ fn list_dir_here(
         Ok(h) => h,
         Err(_) => {
             let err = unsafe { GetLastError() };
-            return find_failure(err.0, is_drive_root(dir));
+            // Some volumes do not answer the quick form of this call (basic records, large fetch) and say "no more files" or "bad
+            // parameter" for a root that does hold files: the roots of E: and F: on a Windows 10 PC opened as "Listing error code
+            // 18" while their folders opened by path (issue 3729). Asked once more the plain way before anything is concluded.
+            if !asks_again_plainly(err.0) {
+                return find_failure(err.0, is_drive_root(dir));
+            }
+            let again = unsafe { FindFirstFileExW(PCWSTR(pattern.as_ptr()), FindExInfoStandard, &mut data as *mut _ as *mut _, FindExSearchNameMatch, None, FIND_FIRST_EX_FLAGS(0)) };
+            match again {
+                Ok(h) => h,
+                Err(_) => {
+                    let err = unsafe { GetLastError() };
+                    return find_failure(err.0, is_drive_root(dir));
+                }
+            }
         }
     };
 
@@ -238,10 +252,19 @@ pub(crate) fn to_entry(d: &WIN32_FIND_DATAW) -> Option<Entry> {
     Some(e)
 }
 
+/// Whether a failed first look is asked again the plain way (standard records, no large fetch): ERROR_NO_MORE_FILES, which a
+/// first look should never give for a folder that holds something, and ERROR_INVALID_PARAMETER / ERROR_NOT_SUPPORTED /
+/// ERROR_INVALID_FUNCTION, a file system that does not know the quick form.
+fn asks_again_plainly(code: u32) -> bool {
+    matches!(code, 18 | 87 | 50 | 1)
+}
+
 /// What a failed `FindFirstFileExW` on `dir` means for the listing: an empty folder (`Ok(0)`) or an error.
 fn find_failure(code: u32, drive_root: bool) -> Result<usize, ListError> {
     Err(match code {
-        2 => return Ok(0), // ERROR_FILE_NOT_FOUND: an empty root
+        // ERROR_FILE_NOT_FOUND: an empty root. ERROR_NO_MORE_FILES: the same said another way (some volumes, issue 3729); it is
+        // the end of a listing, never a failure.
+        2 | 18 => return Ok(0),
         // ERROR_INVALID_FUNCTION / ERROR_UNRECOGNIZED_VOLUME on a drive's root: a blank CD or DVD (or a disc with no file system
         // yet), which File Explorer shows as an empty disc to burn; it said "List error (code 1)" (issue 1834)
         1 | 1005 if drive_root => return Ok(0),
@@ -292,6 +315,12 @@ mod tests {
         assert!(matches!(find_failure(1, false), Err(ListError::Os(1))));
         assert!(matches!(find_failure(21, true), Err(ListError::NotReady)));
         assert_eq!(find_failure(2, false).ok(), Some(0));
+        // issue 3729: "no more files" at the first look is an empty folder, on a root or anywhere, never "Listing error code 18";
+        // and it, like a file system that does not know the quick form of the call, is asked once more the plain way first
+        assert_eq!(find_failure(18, true).ok(), Some(0));
+        assert_eq!(find_failure(18, false).ok(), Some(0));
+        assert!(super::asks_again_plainly(18) && super::asks_again_plainly(87) && super::asks_again_plainly(50) && super::asks_again_plainly(1));
+        assert!(!super::asks_again_plainly(5) && !super::asks_again_plainly(3) && !super::asks_again_plainly(2));
         assert!(is_drive_root(Path::new("E:")) && is_drive_root(Path::new(r"E:\")) && is_drive_root(Path::new(r"\\?\E:\")));
         assert!(!is_drive_root(Path::new(r"E:\a")) && !is_drive_root(Path::new(r"\\server\share")));
     }
