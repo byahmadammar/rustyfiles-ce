@@ -10886,7 +10886,7 @@ impl Render for Workspace {
                                             .rounded(px(3.))
                                             .when(i == last, |d| d.font_weight(FontWeight::MEDIUM))
                                             .when(i < last, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)))
-                                            .child(name)
+                                            .child(crate::rtl::display_filename(&name))
                                             .when(i < last, |d| {
                                                 d.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                                                     view.update(cx, |v, cx| v.go_up_to(Location::Path(dir.clone()), cx));

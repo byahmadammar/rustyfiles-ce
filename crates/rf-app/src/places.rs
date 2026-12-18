@@ -430,6 +430,9 @@ mod link_cache_tests {
 
 /// Windows' own "recent items" (%APPDATA%\Microsoft\Windows\Recent\*.lnk), newest first.
 fn windows_recent(limit: usize) -> Vec<Recent> {
+    if rf_win::portable::data_dir().is_some() {
+        return Vec::new();
+    }
     let Some(dir) = dirs::data_dir().map(|d| d.join("Microsoft").join("Windows").join("Recent")) else {
         return Vec::new();
     };
@@ -548,7 +551,9 @@ fn load_cloud_and_wsl() -> Vec<Pinned> {
         add("iCloud Drive".into(), home.join("iCloudDrive"), L::Cloud, None);
         add("Dropbox".into(), home.join("Dropbox"), L::Cloud, None);
     }
-    if let Some(local) = dirs::data_local_dir() {
+    if rf_win::portable::data_dir().is_none()
+        && let Some(local) = dirs::data_local_dir()
+    {
         // Dropbox records its real location in info.json
         if let Ok(t) = std::fs::read_to_string(local.join("Dropbox").join("info.json")) {
             if let Some(i) = t.find("\"path\": \"") {

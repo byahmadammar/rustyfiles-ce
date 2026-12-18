@@ -154,6 +154,9 @@ pub(crate) fn folder_choice(takes: bool, sel: &[(PathBuf, bool)], typed: &str, d
 
 /// Writes `Settings::dialog_windows_apps` to the file the dialog DLL reads (issue 371). Off the interface's thread.
 pub(crate) fn mirror_windows_apps(apps: Vec<String>) {
+    if rf_win::portable::data_dir().is_some() && !crate::FILE_DIALOGS.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
     std::thread::spawn(move || {
         let Some(path) = rustyfiles_dialog::proto::windows_apps_path() else { return };
         if apps.is_empty() && !path.exists() {
@@ -1494,8 +1497,12 @@ mod tests {
 /// Appends a line to `%LOCALAPPDATA%/rustyfiles/dialog.log` (where the dialog DLL logs).
 fn dialog_log(line: &str) {
     use std::io::Write;
-    let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
-    let path = PathBuf::from(dir).join("rustyfiles").join("dialog.log");
+    let path = if let Some(d) = rf_win::portable::data_dir() {
+        d.join("dialog.log")
+    } else {
+        let Some(dir) = std::env::var_os("LOCALAPPDATA") else { return };
+        PathBuf::from(dir).join("rustyfiles").join("dialog.log")
+    };
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&path) {
         let _ = writeln!(f, "{secs} rustyfiles[{}] app {} {line}", std::process::id(), env!("CARGO_PKG_VERSION"));

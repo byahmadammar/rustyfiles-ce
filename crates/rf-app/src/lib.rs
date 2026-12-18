@@ -325,6 +325,9 @@ pub(crate) fn file_dialogs_turned_off_by_hand() -> bool {
 /// together, as at an update, deleted each other's copy), and a registration of ours whose DLL is gone, with no copy to point it at
 /// instead, is removed. Returns whether the registration changed.
 pub(crate) fn dialog_registration(mode: DialogReg) -> anyhow::Result<bool> {
+    if mode == DialogReg::Follow && rf_win::portable::data_dir().is_some() {
+        return Ok(false);
+    }
     use rf_win::dialog_reg as reg;
     let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow::anyhow!("no LOCALAPPDATA"))?)
         .join("RustyFilesCE")
@@ -1328,9 +1331,9 @@ pub fn main() {
     // The dock is a side process that only reads: it neither re-points the registrations nor cleans the main app's temp copies.
     // (nor from the switcher preview, a try-out of one window: it re-points nothing in the registry, config directory or not)
     // (nor from a portable copy while the installed one is there: those registrations are the installed copy's, discussion 1208)
-    let portable_beside_installed = rf_win::portable::data_dir().is_some()
-        && std::env::var_os("LOCALAPPDATA").is_some_and(|d| std::path::Path::new(&d).join(r"rustyfiles\current\rustyfiles.exe").is_file());
-    let registers = pick.is_none() && !dock && !switcher_preview && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() && !portable_beside_installed;
+    // Strict Portable Mode never probes %LOCALAPPDATA%\rustyfiles or mutates/follows host HKCU & dialog registrations on startup.
+    let is_portable = rf_win::portable::data_dir().is_some();
+    let registers = pick.is_none() && !dock && !switcher_preview && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() && !is_portable;
     let _ = std::thread::Builder::new().name("rf-start-checks".into()).spawn(move || {
         // copies opened/copied out of archives days ago, and drops from archivers a transfer never finished with
         if !dock {

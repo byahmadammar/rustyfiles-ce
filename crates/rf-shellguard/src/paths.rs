@@ -7,14 +7,29 @@ use crate::statefile::ShellStateFile;
 
 pub const HOST_FILE: &str = "rustyfiles.exe";
 
-/// The folder holding `shell-state.json`: `--state-dir`, else `RUSTYFILES_CONFIG_DIR` (tests, portable use),
-/// else `%APPDATA%\rustyfiles`, the same place the app keeps its settings.
+/// Returns `<root>\data` when `exe` lives inside `<root>\current\` and `<root>\.portable` exists.
+pub fn portable_data_dir_for(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
+    let current = exe.parent()?;
+    if !current.file_name()?.to_string_lossy().eq_ignore_ascii_case("current") {
+        return None;
+    }
+    let root = current.parent()?;
+    is_file(&root.join(".portable")).then(|| root.join("data"))
+}
+
+/// The folder holding `shell-state.json`: `--state-dir`, else `RUSTYFILES_CONFIG_DIR` (tests),
+/// else `<portable_root>\data` when `.portable` is present, else `%APPDATA%\rustyfiles`.
 pub fn state_dir(arg: Option<&Path>, env: &dyn Fn(&str) -> Option<OsString>) -> PathBuf {
     if let Some(d) = arg.filter(|d| !d.as_os_str().is_empty()) {
         return d.to_path_buf();
     }
     if let Some(d) = env("RUSTYFILES_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(d);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(d) = portable_data_dir_for(&exe, &|p| p.is_file())
+    {
+        return d;
     }
     match env("APPDATA").filter(|d| !d.is_empty()) {
         Some(d) => PathBuf::from(d).join("rustyfiles"),
@@ -89,5 +104,13 @@ mod tests {
         assert_eq!(host_exe(None, &state, Some(exe)), PathBuf::from("C:\\app\\rustyfiles.exe"));
         assert_eq!(host_exe(Some(Path::new("X.exe")), &state, Some(exe)), PathBuf::from("X.exe"));
         assert_eq!(host_exe(None, &ShellStateFile::empty(), None), PathBuf::from(HOST_FILE));
+    }
+
+    #[test]
+    fn portable_guard_resolves_to_portable_data_dir() {
+        let exe = Path::new(r"E:\Portable\RustyFiles\current\rustyfiles-shellguard.exe");
+        let is_marker = |p: &Path| p == Path::new(r"E:\Portable\RustyFiles\.portable");
+        assert_eq!(portable_data_dir_for(exe, &is_marker), Some(PathBuf::from(r"E:\Portable\RustyFiles\data")));
+        assert_eq!(portable_data_dir_for(exe, &|_| false), None);
     }
 }

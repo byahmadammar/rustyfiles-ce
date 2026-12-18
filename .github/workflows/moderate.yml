@@ -1,80 +1,15 @@
-# Removes comments and issues that tell readers to paste a command that downloads and runs a script.
-#
-# WHY. Since 2026-12-09 a batch of accounts (all made on the same day) answers fresh issues with "I hit the exact same thing ... open
-# PowerShell and paste this": an obfuscated `iex (irm ...)` that fetches and runs a script from their own site. GitHub cannot stop a
-# comment from being written, so this removes it seconds later and leaves a warning for anyone who saw it in an e-mail. Nothing from the
-# repository is checked out and the text is only read through jq, so a comment cannot run anything here.
-name: Moderation
+name: Moderation (Disabled in Unofficial Fork)
 
+# Inherited workflow stub from upstream gelenmedya/rustyfiles (MIT License, Copyright (c) 2026 Özer Güzel).
+# Intentionally disabled (zero automatic issue/discussion write permissions) in RustyFiles Community Enhanced.
 on:
-  issue_comment:
-    types: [created, edited]
-  issues:
-    types: [opened, edited]
-  discussion_comment:
-    types: [created, edited]
+  workflow_dispatch:
 
-permissions:
-  issues: write
-  pull-requests: write
-  discussions: write
+permissions: {}
 
 jobs:
-  check:
+  disabled:
+    if: ${{ false }}
     runs-on: ubuntu-latest
-    # (the maintainers' own text is never touched)
-    if: >-
-      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'),
-        github.event.comment.author_association || github.event.issue.author_association)
     steps:
-      - name: Look for a download-and-run command
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          ev="$GITHUB_EVENT_PATH"
-          # a command that fetches something AND one that runs it; an allowed source (Scoop's installer, this project's own files)
-          # passes unless its target is hidden (a format string, char codes, base64)
-          rule='(.text // "") as $t
-            | ($t | test("\\b(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile|start-bitstransfer|curl(\\.exe)?|wget|certutil|bitsadmin)\\b"; "i")) as $fetch
-            | ($t | test("\\b(iex|invoke-expression)\\b|\\|\\s*(powershell|pwsh|cmd|sh|bash)\\b"; "i")) as $run
-            | ($t | test("-(e|enc|encodedcommand)\\s+[A-Za-z0-9+/=]{40,}|\\bmshta(\\.exe)?\\s+(https?|javascript|vbscript):"; "i")) as $alone
-            | ($t | test("-f\\s*[\"\\x27]|\\[char\\]|frombase64string"; "i")) as $hidden
-            | ($t | test("get\\.scoop\\.sh|github\\.com/gelenmedya/|githubusercontent\\.com/gelenmedya/"; "i")) as $allowed
-            | $alone or ($fetch and $run and ($hidden or ($allowed | not)))'
-          if [ -n "$(jq -r '.comment.id // empty' "$ev")" ]; then
-            kind=comment
-            text_json=$(jq '{text: .comment.body}' "$ev")
-          else
-            kind=issue
-            text_json=$(jq '{text: ((.issue.title // "") + "\n" + (.issue.body // ""))}' "$ev")
-          fi
-          if [ "$(jq "$rule" <<<"$text_json")" != "true" ]; then
-            echo "nothing found"
-            exit 0
-          fi
-          who=$(jq -r '.comment.user.login // .issue.user.login' "$ev")
-          echo "removing a $kind by $who"
-          {
-            echo "### Removed a $kind by @$who"
-            echo
-            echo '```'
-            jq -r '.text' <<<"$text_json" | head -c 1500
-            echo
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          warn="A comment here told readers to paste a command that downloads and runs a script from an unknown site. It was removed automatically. Please never run commands like that from an issue or a comment; fixes for rustyfiles come only through its releases."
-          if [ "${GITHUB_EVENT_NAME}" = "discussion_comment" ]; then
-            node=$(jq -r '.comment.node_id' "$ev")
-            gh api graphql -f query='mutation($id:ID!){deleteDiscussionComment(input:{id:$id}){clientMutationId}}' -f id="$node"
-            disc=$(jq -r '.discussion.node_id' "$ev")
-            gh api graphql -f query='mutation($d:ID!,$b:String!){addDiscussionComment(input:{discussionId:$d,body:$b}){clientMutationId}}' -f d="$disc" -f b="$warn"
-          elif [ "$kind" = "comment" ]; then
-            gh api -X DELETE "repos/$REPO/issues/comments/$(jq -r '.comment.id' "$ev")"
-            gh api "repos/$REPO/issues/$(jq -r '.issue.number' "$ev")/comments" -f body="$warn"
-          else
-            n=$(jq -r '.issue.number' "$ev")
-            gh api -X PATCH "repos/$REPO/issues/$n" -f title="Removed" -f body="This issue told readers to run a command that downloads and runs a script, and was removed automatically." -f state=closed -f state_reason=not_planned
-            gh api -X PUT "repos/$REPO/issues/$n/lock" -f lock_reason=spam
-          fi
+      - run: echo "Automated issue/comment write moderation is disabled by default in this unofficial community fork."

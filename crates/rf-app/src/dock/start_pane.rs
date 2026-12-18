@@ -302,8 +302,8 @@ impl StartView {
                 } else if let Some((raw_path, origin)) = path_with_origin {
                     let verified = match crate::quick_search::authorize_quick_search_path(origin, &raw_path) {
                         Ok(v) => v,
-                        Err(e) => {
-                            log::warn!("start_pane: blocked unauthorized Act::Admin path {:?} ({origin:?}): {e}", raw_path);
+                        Err(_) => {
+                            log::warn!("start_pane: blocked unauthorized Act::Admin target ({origin:?})");
                             self.say(t!("Dosya açılamadı"), cx);
                             cx.notify();
                             return;
@@ -340,8 +340,8 @@ impl StartView {
                 if let Some((raw_path, origin)) = path_with_origin {
                     let verified = match crate::quick_search::authorize_quick_search_path(origin, &raw_path) {
                         Ok(v) => v,
-                        Err(e) => {
-                            log::warn!("start_pane: blocked unauthorized Act::OpenWith path {:?} ({origin:?}): {e}", raw_path);
+                        Err(_) => {
+                            log::warn!("start_pane: blocked unauthorized Act::OpenWith target ({origin:?})");
                             self.say(t!("Dosya açılamadı"), cx);
                             cx.notify();
                             return;

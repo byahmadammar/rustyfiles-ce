@@ -2482,7 +2482,7 @@ impl Default for Settings {
             quick_search: true,
             quick_search_keys: "alt-space".into(),
             web_search: WebSearch::Off,
-            quick_search_bookmarks: true,
+            quick_search_bookmarks: false,
             quick_search_file_limit: crate::quick_search::DEFAULT_FILE_RESULT_LIMIT,
             quick_search_recent: true,
             palette_folder_history: true,

@@ -1,65 +1,15 @@
-name: Build cache
+name: Build cache (Disabled in Unofficial Fork)
 
-# The compiled dependencies that CI and the release restore (Swatinem/rust-cache), made here on main and nowhere else.
-#
-# A run can restore a cache of its own branch or tag, or of the default branch: a release tag never sees the cache of the tag
-# before it, and a pull request saved one only it could use. So every CI run and every release compiled all the dependencies
-# from nothing. Those now only read (save-if: false), and this workflow keeps one cache per build on main: "test" (cargo test's
-# debug build), "release-x64" and "release-arm64". The workspace's own crates are never cached, so a cache only goes stale when
-# the dependencies or the toolchain change: Cargo.lock and the manifests on a push, a new stable Rust on the daily run. When
-# the cache for the current state already exists, a job ends after looking it up.
+# Inherited workflow stub from upstream gelenmedya/rustyfiles (MIT License, Copyright (c) 2026 Özer Güzel).
+# Intentionally disabled (zero push/cron triggers) in RustyFiles Community Enhanced until explicitly enabled by a fork maintainer.
 on:
-  push:
-    branches: [main]
-    paths:
-      - Cargo.lock
-      - "**/Cargo.toml"
-      - .cargo/config.toml
-      - .github/workflows/cache.yml
-  schedule:
-    - cron: "37 2 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: read
-
-concurrency:
-  group: build-cache-${{ github.ref }}
+permissions: {}
 
 jobs:
-  cache:
-    name: cache (${{ matrix.key }})
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # (each the build of the job that restores it: CI's tests, the release builds and CI's ones of the same profile)
-          - key: test
-            rust-target: x86_64-pc-windows-msvc
-            build: cargo test --workspace --locked --no-run
-          - key: release-x64
-            rust-target: x86_64-pc-windows-msvc
-            build: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate
-          - key: release-arm64
-            rust-target: aarch64-pc-windows-msvc
-            build: cargo build --release --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate
+  disabled:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Rust
-        # the "stable" branch, pinned to its commit (pinned, it needs the toolchain named)
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
-        with:
-          toolchain: stable
-          targets: ${{ matrix.rust-target }}
-      - name: Build cache
-        # v2, pinned to its commit
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        id: cache
-        with:
-          shared-key: ${{ matrix.key }}
-          # (only looks: an exact hit needs no build and no save; anything else is built from nothing and saved at the end)
-          lookup-only: true
-      - name: Build
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: ${{ matrix.build }}
+      - run: echo "Scheduled/push cache warming is disabled by default in this unofficial community fork."

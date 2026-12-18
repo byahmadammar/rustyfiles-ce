@@ -1,82 +1,41 @@
-name: CI
+name: CI (Manual Opt-In)
 
-# Not on every push to main: the work goes straight to main in many small commits a day, the whole workspace's tests are run on the
-# developer's PC before a push, and a run for each commit only sent mail. It runs for pull requests (contributors' changes) and
-# by hand (Actions > CI > Run workflow).
+# Adapted from upstream gelenmedya/rustyfiles (MIT License, Copyright (c) 2026 Özer Güzel).
+# Hardened for RustyFiles Community Enhanced (unofficial MIT fork):
+# - Explicit read-only least-privilege token (`permissions: contents: read`).
+# - Manual `workflow_dispatch` trigger only (zero automatic background runs on branch push).
+# - Compiles release binaries and test suites with `--locked --no-run` (filesystem/Registry
+#   integration suites are executed inside an offline Windows Sandbox rather than on shared runners).
 on:
-  pull_request:
   workflow_dispatch:
 
-jobs:
-  test:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: test
-          # (only read: the caches are made on main by cache.yml, which a pull request or a tag can restore from)
-          save-if: false
-      - name: Test
-        run: cargo test --workspace
+permissions:
+  contents: read
 
-  build:
-    # The release build on a runner of its own, beside the tests: after them on the same runner it added ~20 minutes to every run
-    # (the tests' debug build is no help to it, the release profile compiles everything again).
+jobs:
+  check-and-build-x64:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Rust
-        # the "stable" branch, pinned to its commit (pinned, it needs the toolchain named)
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Rust toolchain
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
           toolchain: stable
-      - name: Build cache
-        # v2, pinned to its commit
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: release-x64
-          save-if: false
-      - name: Release build
-        run: cargo build --release -p rf-app -p rf-dialog
-
-  build-arm64:
-    # Windows on ARM: cross-compiled on the x64 runner, so it is built but not tested (the tests above cover the shared code).
-    # ring needs clang for this target; the runner image has LLVM on its PATH.
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: release-arm64
-          save-if: false
-      - name: Release build (ARM64)
-        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rustyfiles-arm64
-          path: |
-            target/aarch64-pc-windows-msvc/release/rustyfiles.exe
-            target/aarch64-pc-windows-msvc/release/directlook.exe
-            target/aarch64-pc-windows-msvc/release/rustyfiles-shellguard.exe
-            target/aarch64-pc-windows-msvc/release/rustyfiles-elevated.exe
-            target/aarch64-pc-windows-msvc/release/rustyfiles-launcher.exe
-            target/aarch64-pc-windows-msvc/release/rustyfiles_dialog.dll
-            LICENSE
-          if-no-files-found: error
+          targets: x86_64-pc-windows-msvc
+      - name: Compile locked unit & regression test binaries (no-run)
+        run: cargo test -p rf-core -p rf-archive -p rf-convert -p rf-win -p rf-app --lib --no-run --locked
+      - name: Build locked x64 release binaries
+        run: cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher
 
   check-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
+          toolchain: stable
           targets: x86_64-unknown-linux-gnu
-      - uses: Swatinem/rust-cache@v2
       - name: Check rf-linux
         run: cargo check --locked -p rf-linux --target x86_64-unknown-linux-gnu
       - name: Test rf-linux

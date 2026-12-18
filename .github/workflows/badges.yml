@@ -1,41 +1,15 @@
-name: Badges
+name: Badges (Disabled in Unofficial Fork)
 
-# The README's downloads badge: the sum of the installers, portable zips and Mac disk images downloaded from every release. GitHub's
-# own total (and shields.io's github/downloads badge) also counts each installed copy's update checks (releases.*.json, RELEASES)
-# and update packages, which were 98% of it. The number goes to downloads.json on the `badges` branch (one commit, replaced each
-# time) and the README shows it through shields.io's endpoint badge.
+# Inherited workflow stub from upstream gelenmedya/rustyfiles (MIT License, Copyright (c) 2026 Özer Güzel).
+# Intentionally disabled (zero cron schedules, zero contents:write force-pushes) in RustyFiles Community Enhanced.
 on:
-  schedule:
-    - cron: "17 */6 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  downloads:
+  disabled:
+    if: ${{ false }}
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Count
-        run: |
-          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" \
-            --jq '.[].assets[] | select(.name | test("(Setup\\.exe|Portable\\.zip|\\.dmg)$")) | .download_count' > counts.txt
-          python3 - <<'PY'
-          import json
-          n = sum(int(x) for x in open("counts.txt") if x.strip())
-          text = f"{n / 1000:.1f}k".replace(".0k", "k") if n >= 1000 else str(n)
-          badge = {"schemaVersion": 1, "label": "downloads", "message": text, "labelColor": "232326", "color": "3d3d44"}
-          json.dump(badge, open("downloads.json", "w"))
-          print(n, text)
-          PY
-      - name: Publish
-        run: |
-          mkdir out && mv downloads.json out/ && cd out
-          git init -q -b badges
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add downloads.json
-          git commit -qm "Downloads badge"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" badges
+      - run: echo "Automated badge branch force-pushing is disabled in this unofficial community fork."
