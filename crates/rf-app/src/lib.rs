@@ -326,18 +326,26 @@ pub(crate) fn file_dialogs_turned_off_by_hand() -> bool {
 /// instead, is removed. Returns whether the registration changed.
 pub(crate) fn dialog_registration(mode: DialogReg) -> anyhow::Result<bool> {
     use rf_win::dialog_reg as reg;
-    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow::anyhow!("no LOCALAPPDATA"))?).join("rustyfiles").join("dialog");
-    // nothing of ours registered and no copies kept: nothing to follow, and no folder is made (issue 657: the portable copy made
-    // %LocalAppData%\rustyfiles at every start)
-    if mode == DialogReg::Follow && !root.exists() && !reg::any_ours(reg::CLASSES) {
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or_else(|| anyhow::anyhow!("no LOCALAPPDATA"))?)
+        .join("RustyFilesCE")
+        .join("dialog");
+    let owner_exe = std::env::current_exe()
+        .map(|e| rf_win::package::launch_path(&e).display().to_string())
+        .map_err(|e| anyhow::anyhow!("current_exe failed: {e}"))?;
+    // nothing of ours registered and no copies kept: nothing to follow, and no folder is made
+    if mode == DialogReg::Follow && !root.exists() && !reg::any_ours_for_owner(&owner_exe, reg::CLASSES) {
         return Ok(false);
     }
     let _ = std::fs::create_dir_all(&root);
     let _lock = FileLock::take(&root.join(".lock"));
-    let dll = if mode == DialogReg::Enable || reg::any_ours(reg::CLASSES) { dialog_copy(&root) } else { None };
+    let dll = if mode == DialogReg::Enable || reg::any_ours_for_owner(&owner_exe, reg::CLASSES) {
+        dialog_copy(&root)
+    } else {
+        None
+    };
     let mut changed = match (mode, &dll) {
         (DialogReg::Enable, Some(dll)) => {
-            reg::enable(dll, reg::CLASSES)?;
+            reg::enable_for_owner(dll, &owner_exe, reg::CLASSES)?;
             true
         }
         (DialogReg::Enable, None) => anyhow::bail!("{} could not be copied from next to rustyfiles.exe", reg::DLL_NAME),
