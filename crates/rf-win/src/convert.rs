@@ -120,7 +120,9 @@ mod tests {
     use super::*;
 
     fn data(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
+        std::env::var_os("RUSTYFILES_TEST_REPO_ROOT")
+            .map(|r| PathBuf::from(r).join("crates/rf-win/tests/data").join(name))
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name))
     }
 
     /// A folder of this test's own with copies of the sample pictures.

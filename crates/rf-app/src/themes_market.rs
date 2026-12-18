@@ -127,7 +127,9 @@ mod tests {
     }
 
     fn repo_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+        std::env::var_os("RUSTYFILES_TEST_REPO_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
     }
 
     fn scratch(name: &str) -> PathBuf {

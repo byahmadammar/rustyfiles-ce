@@ -3633,12 +3633,18 @@ mod tests {
         let _ = fs::remove_dir_all(&out);
     }
 
+    fn archive_test_data(rel: &str) -> PathBuf {
+        std::env::var_os("RUSTYFILES_TEST_REPO_ROOT")
+            .map(|r| PathBuf::from(r).join("crates/rf-archive").join(rel))
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
+    }
+
     /// Real WinRAR archives (CC0 corpus in rarchive's tests) through our own decoder: contents,
     /// times, and the solid / compressed paths.
     #[test]
     fn rar_winrar_archives_via_rarchive() {
         // third-party (CC0) archives: not in the repository, see rarchive's tests/data/winrar
-        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/winrar");
+        let corpus = archive_test_data("tests/data/winrar");
         if !corpus.join("testfile.rar5.rar").exists() {
             eprintln!("skipped: tests/data/winrar is not in the repository");
             return;
@@ -3673,7 +3679,7 @@ mod tests {
     #[test]
     fn rar4_encrypted_via_rarchive() {
         // made by the rars crate, checked with UnRAR (rarchive's tests/data/rar4/enc.rar)
-        let arch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/rar4-enc.rar");
+        let arch = archive_test_data("tests/data/rar4-enc.rar");
         let pw = |p: &str| Options { password: Some(p.into()), ..Default::default() };
         assert!(needs_password(&arch).unwrap());
         let e = check_password(&arch, &pw("yanlış")).unwrap_err();
@@ -3691,7 +3697,7 @@ mod tests {
     /// Encrypted RAR 5 through rarchive: password asked, checked up front, contents right.
     #[test]
     fn rar_encrypted_via_rarchive() {
-        let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/generated");
+        let corpus = archive_test_data("tests/data/generated");
         let pw = |p: &str| Options { password: Some(p.into()), ..Default::default() };
         for name in ["enc-files.rar", "enc-solid-headers.rar"] {
             let arch = corpus.join(name);
@@ -3717,7 +3723,7 @@ mod tests {
     /// Members split across volumes (and an encrypted set) through rarchive, from a middle volume.
     #[test]
     fn rar_split_volumes_via_rarchive() {
-        let vols = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/volumes");
+        let vols = archive_test_data("tests/data/volumes");
         for (open, pw) in [("vol.part2.rar", None), ("vol-solid.r00", None), ("vol-enc.part3.rar", Some("parça şifresi"))] {
             let out = tmp("rarvol");
             let opts = Options { password: pw.map(Into::into), ..Default::default() };
@@ -3779,7 +3785,7 @@ mod tests {
     fn rar_refusals_explain_themselves() {
         let out = tmp("rarwhy");
         // a set with its last part missing
-        let vols = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/volumes");
+        let vols = archive_test_data("tests/data/volumes");
         for f in ["vol.part1.rar", "vol.part2.rar"] {
             fs::copy(vols.join(f), out.join(f)).unwrap();
         }

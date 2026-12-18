@@ -283,7 +283,10 @@ mod tests {
             }
         }
         let mut out = Vec::new();
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+        let src_dir = std::env::var_os("RUSTYFILES_TEST_REPO_ROOT")
+            .map(|r| std::path::PathBuf::from(r).join("crates/rf-app/src"))
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+        walk(&src_dir, &mut out);
         out
     }
 

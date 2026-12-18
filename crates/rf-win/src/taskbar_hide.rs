@@ -839,7 +839,7 @@ mod tests {
     /// (`tbwin::set_visible`, `workarea::set_work_area`) and run only on the worker thread's controller. No test here starts it.
     #[test]
     fn this_file_calls_no_window_changing_api_itself() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/taskbar_hide.rs")).expect("own source");
+        let text = include_str!("taskbar_hide.rs");
         let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         // (assembled from parts so that this test does not name them itself)
         let banned = [["Set", "WindowPos"].concat(), ["Show", "Window("].concat(), ["SHApp", "BarMessage"].concat(), ["ABM", "_SETSTATE"].concat(), ["System", "ParametersInfo"].concat(), ["Reg", "SetValue"].concat()];

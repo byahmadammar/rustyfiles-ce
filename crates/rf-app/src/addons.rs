@@ -842,7 +842,7 @@ mod tests {
         assert_eq!(m.addons[2].author.as_deref(), Some("chip"));
         assert!(m.addons[0].author.is_none());
         // the real list says so for each of ours
-        let real: Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let real: Manifest = serde_json::from_slice(include_bytes!("../../../addons.json")).unwrap();
         // (a community add-on says "community" and names its author)
         assert!(real.addons.iter().all(|a| a.by.as_deref() == Some("rustyfiles") || a.by.as_deref().is_some_and(|b| b.eq_ignore_ascii_case("community") && a.author.is_some())));
     }

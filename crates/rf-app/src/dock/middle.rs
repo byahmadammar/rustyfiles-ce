@@ -2468,8 +2468,8 @@ mod tests {
     fn a_minimize_target_follows_whether_the_dock_is_away() {
         // issue 2759: while the dock is tucked away by auto-hide (or hidden for a full-screen program) its icons are not on screen, so
         // a window minimized then must not be told to fly to the hidden icon: the told rectangle is empty and Windows drops the flight
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/dock/middle.rs")).unwrap().replace("\r\n", "\n");
-        let host = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/dock/host.rs")).unwrap().replace("\r\n", "\n");
+        let text = include_str!("middle.rs").replace("\r\n", "\n");
+        let host = include_str!("host.rs").replace("\r\n", "\n");
         let tell = &text[text.find("fn tell_min_targets").unwrap()..];
         let tell = &tell[..tell.find("\n    /// The centre of item").unwrap()];
         assert!(tell.contains("host::dock_away_on"), "the away state is asked");

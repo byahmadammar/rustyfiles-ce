@@ -843,7 +843,9 @@ mod tests {
     use super::*;
 
     fn data(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
+        std::env::var_os("RUSTYFILES_TEST_REPO_ROOT")
+            .map(|r| std::path::PathBuf::from(r).join("crates/rf-win/tests/data").join(name))
+            .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name))
     }
 
     /// Issue 1001: an SVG gets a thumbnail of its own, fitted into the size asked for.

@@ -330,7 +330,7 @@ mod tests {
     fn the_stale_check_starts_the_worker_only_for_a_state_file_that_holds_a_record() {
         // the decision itself is `rf_win::taskbar_hide::stale_record_present` (tested there against files); here it is checked that
         // the wiring uses it, and does so on a thread of its own and before anything is started
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/shell/taskbar_hide.rs")).unwrap().replace("\r\n", "\n");
+        let text = include_str!("taskbar_hide.rs").replace("\r\n", "\n");
         let body = &text[text.find("fn stale_check()").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         let present = body.find("stale_record_present").expect("looks for a record");
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn the_work_area_follows_the_switch_and_no_environment_variable_is_read() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/shell/taskbar_hide.rs")).unwrap();
+        let text = include_str!("taskbar_hide.rs");
         let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         let before_tests = &code[..code.find("#[cfg(test)]").unwrap()];
         assert!(!before_tests.contains("env::var"), "the switch is the switch: no variable decides the work area any more");
@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn this_file_changes_no_window_and_no_taskbar_setting_itself() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/shell/taskbar_hide.rs")).unwrap();
+        let text = include_str!("taskbar_hide.rs");
         let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         let before_tests = &code[..code.find("#[cfg(test)]").unwrap()];
         // (assembled from parts so that this test does not name them itself)
