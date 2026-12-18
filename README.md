@@ -58,7 +58,7 @@
 
 ## Screenshots (Captured in Isolated Offline Windows 11 Sandbox)
 
-> Captured inside an offline, network-disabled **Windows 11 Sandbox** (`WDAGUtilityAccount`, `Networking=Disable`) using synthetic multilingual test files only (`0` personal/host files, `0` EXIF/text metadata chunks). These images are also bundled inside the Portable `.zip` under `docs/screenshots/` for offline viewing.
+> Captured inside an isolated, network-disabled **Windows 11 x64 Sandbox** (`Networking=Disable`, `ClipboardRedirection=Disable`) using synthetic multilingual test files only (`0` personal/host files, `0` EXIF/text metadata chunks). These images are also bundled inside the Portable `.zip` under `docs/screenshots/` for offline viewing.
 
 ### 1. Arabic RTL Settings, Multi-Line Right-Aligned Paragraphs & Mirrored Cards
 ![Arabic RTL Settings and Mirrored Multi-Line Cards](docs/screenshots/01_arabic_settings_multiline_cards.png)
@@ -76,23 +76,28 @@
 
 ## Measured Benchmarks & Sandbox Verification Disclosures
 
-Runtime benchmarks and automated regression suites were executed inside an offline **Windows 11 Sandbox** (`Windows 11 Build 26300`, `Networking=Disable`, `ClipboardRedirection=Disable`, `ProtectedClient=Enable`, `1520 × 823` virtual display, single guest NTFS volume) hosted on an Intel Core i7-9750H (6C/12T), 16 GB DDR4, NVIDIA GeForce GTX 1650 + Intel UHD 630 (Direct3D 11.1), 512 GB SATA SSD:
+Runtime benchmarks and automated regression suites for tested build commit `ceb3251545ac519a461b414bb09e385d128d5570` (source Git tree `2f0b57c965f46fc951c5e5c423427a8ebf6f836c`) were executed inside an offline, network-disabled **Windows 11 x64 Sandbox** (`Networking=Disable`, `ClipboardRedirection=Disable`, `ProtectedClient=Enable`, `1536 × 832` virtual display, single guest NTFS volume) on a 6-core / 12-thread x64 system with 16 GB RAM, Direct3D 11.1 GPU, and SATA SSD:
 
 ### 1. Local Search Latency (`>= 2,250` Synthetic Multilingual Files)
 
 | Metric | Everything Local IPC (`Automatic`) | RustyFiles Native Walk (Fallback) | Measurement Scope & Caveats |
 |---|---:|---:|---|
-| UI availability peek | **~0.07 ms** | — | Non-blocking window/readiness peek |
-| Warm query latency (`p50`, `15` iterations) | **~1.9 ms** | **~16.1 ms** | Identical targeted query returning `3` equal hits across both engines |
-| Warm query latency (`p95`, `15` iterations) | **~2.1 ms** | **~16.4 ms** | Warm OS cache on guest NTFS volume |
-| Multipage enumeration (`>= 2,250` hits post-`is_ready`) | **~778 ms** | **~22.3 ms** *(targeted `3`-hit first walk)* | Not an apples-to-apples result count: Everything column enumerates `>= 2,250` multipage hits after `is_ready`, whereas Native column measures first targeted `3`-hit walk |
-| `Everything.exe` open TCP / UDP sockets | **0 TCP / 0 UDP** | — | Sampled directly on the running `Everything.exe` guest PID (`app_data=0`, `service=0`) |
+| UI availability peek | **0.31 ms** (`305 µs`) | — | Non-blocking local IPC window/readiness peek |
+| Warm query latency (`p50`, `15` iterations) | **9.93 ms** (`9,932 µs`) | **65.01 ms** (`65,014 µs`) | Identical targeted query returning `3` equal hits across both engines (**approximately `6.55x` faster in this specific Sandbox benchmark only**; warm OS cache on a single guest NTFS volume — results vary with hardware, index size, and antivirus activity) |
+| Warm query latency (`p95`, `15` iterations) | **11.42 ms** (`11,417 µs`) | **80.22 ms** (`80,222 µs`) | Warm OS cache (`15` iterations, `3` equal hits) |
+| Multipage enumeration (`>= 2,250` hits post-`is_ready`) | **2,781.64 ms** (`2,781,639 µs`) | **97.00 ms** (`97,000 µs`, *targeted `3`-hit first walk*) | Not an apples-to-apples result count: Everything column enumerates `>= 2,250` multipage hits after `is_ready`, whereas Native column measures the first targeted `3`-hit walk |
+| `Everything.exe` open TCP / UDP sockets | **0 TCP / 0 UDP** | — | Sampled directly on the running `Everything.exe` guest PID (`app_data=0`, `service=0`); measures `Everything.exe` only |
 
 ### 2. Portable Runtime & Verification Summary
 
-- **GUI Working Set at Active Sandbox Session**: **~83–85 MB** (Direct3D 11.1 hardware device initialization `~440 ms`, graceful `WM_CLOSE` `exit_code = 0`, `0` external MSVC Redistributable DLLs required).
-- **Multi-Launch Portable `AppData` & `LocalAppData` Privacy Verification**: Verified across **first launch** (empty `data\`, no pre-seeded `settings.toml`) and **subsequent launch** against populated synthetic `AppData\Roaming` (`rustyfiles`, `RustyFilesCE`), synthetic `AppData\Local` (`rustyfiles`, `rustyfiles-addons`, `RustyFilesCE\dialog`, browser bookmarks), and adjacent sibling `.portable` canary directories — confirming **`0` unintended reads, `0` canary imports into `data\`, and `0` writes/mutations** in `AppData` or `LocalAppData`.
-- **Automated Sandbox Regression Suites**: **25 / 25 selected suites PASS** (`1,076+` passing tests, `0` failures; `11` non-Everything upstream tests requiring external internet, 4 GiB fixtures, external `WinRAR`, or interactive Windows Shell Recycle Bin dialogs remain `#[ignore]`).
+- **GUI Working Set at Active Sandbox Session**: **83.32 MB** sampled during live GUI operation (`1536 × 832` virtual display, cold Direct3D 11.1 hardware device initialization `1,062 ms`, clean `WM_CLOSE` shutdown in `5,217 ms` with `exit_code = 0`, `0` external MSVC Redistributable DLLs required).
+- **Automated Sandbox Regression Suites**: **26 / 26 regression suites passed (`1,077` passed, `0` failed)**. Across the 26 suite outputs, Cargo reported **`12` `#[ignore]` test annotations** in total: **`1`** (`everything::tests::live_isolated_everything_ipc_end_to_end` in `rf-win`, ignored during the unit-only `everything::tests::` pass) was explicitly executed with `--exact --ignored` and **passed** in dedicated Suite `10`, leaving **`11` unexecuted `#[ignore]` upstream tests**:
+  - *External fixtures or multi-gigabyte / heavy workloads (`4`)*: `ical::tests::a_real_feed_from_a_file` (`rf-core`), `winrar::tests::real_rar_roundtrip` (`rf-archive`, requires external `WinRAR`), `zipwrite::tests::aes_zip64_past_4_gib` (`rf-archive`, writes a `> 4 GiB` archive), and `tests::a_24_megapixel_photo_in_every_target` (`rf-convert`).
+  - *Live external network access (`3`)*: `download::test_download_file_reports_progress` (`velopack`), `download::test_download_uses_tls_and_encoding_correctly` (`velopack`), and `installer::tests::github_answers_through_the_windows_store` (`rf-app`).
+  - *Interactive Windows Shell / live Recycle Bin UI (`4`)*: `fastrecycle::tests::round_trip` (`rf-win`), `fileops::tests::a_pause_holds_the_shells_engine_in_the_middle_of_one_big_file` (`rf-win`), `fileops::tests::protected_copy_look` (`rf-win`), and `fileops::tests::rename_opens_no_progress_window` (`rf-win`).
+- **Transparent Combined Run (`overall_pass = false`) & Dedicated Portable Privacy Verification**:
+  - **Combined Sandbox Run (`overall_pass = false`)**: In the combined Sandbox run on tested build `ceb32515`, all `26 / 26` regression suites (`1,077` passed, `0` failed), NTFS SHA-256 + named `$DATA` ADS checks, and the main interactive GUI verification session (`exit_code = 0`) succeeded, **but the combined run recorded `overall_pass = false`** because Launch 1 (`first_start`, empty `data\`) of its embedded 3-launch Portable privacy sub-test exited with `clean_exit = false` and `exit_code = -1` (while Launch 2 and Launch 3 in that same run exited cleanly with `exit_code = 0`). Forensic inspection of the raw logs and startup path (`rf-app::fast_start`) confirmed this was a test-harness close timeout rather than an application crash or privacy leak: when `data\gpu-device-ms` does not yet exist on a brand-new Portable `data\` folder, `rustyfiles.exe` initializes the hardware Direct3D 11 adapter synchronously before `open_main_window` returns and writes `gpu-device-ms`. Because Launch 1 was the first GUI process started immediately after 26 console suites and system-wide kernel `File System` SACL auditing activation (`37` positive-control events), cold virtualized GPU startup and bounded indexer teardown exceeded the combined harness's `2 × 5,000 ms` (`10 s`) `WaitForExit` timeout before `gpu-device-ms` was written, causing the harness to invoke `Stop-Process -Force` (Win32 `TerminateProcess` -> `exit_code = -1`). Raw `data\` inspection confirmed `settings.toml`, `rustyfiles.log`, and `index\c.rfidx` were written cleanly with **`0` `crash.log` panic files**, **`0` unintended kernel SACL access events**, **`0` canary imports into `data\`**, and **`100%` unchanged synthetic profiles**.
+  - **Dedicated 3-Launch Portable Privacy Run (`overall_privacy_pass = true`, Identical Binary Hashes)**: A subsequent dedicated Sandbox privacy verification run—executed against the **exact same 6 `ceb32515` binary SHA-256 hashes** (`pre_run == post_run`) with a `20,000 ms` `WaitForExit` close window—**passed all three launches (`exit_code = 0` on Launch 1 first start with empty `data\` writing `gpu-device-ms` and `settings.toml`, Launch 2 subsequent start with Quick Search probe, and Launch 3 with custom environment-redirected synthetic `APPDATA` and `LOCALAPPDATA`)**. Kernel Object Access SACL auditing (`37` positive-control events) and SHA-256 directory snapshots confirmed **`0` unintended reads, `0` canary imports into `data\`, and `0` writes/mutations** across synthetic `AppData\Roaming` (`rustyfiles`, `RustyFilesCE`), `AppData\Local` (`rustyfiles`, `rustyfiles-addons`, `RustyFilesCE\dialog`, `Dropbox`, Chrome bookmarks), and sibling `.portable` directories.
 - **Bounded Portable Beta Scope**: Physical multi-volume/removable `FAT32`/`exFAT` transfers, interactive Shell Recycle Bin restore round-trips, physical `3840 × 2160` 4K panel/battery profiling, Standard-User-to-Elevated-Everything UIPI, and full-machine Velopack installer/reboot `ShellGuard` lifecycles remain outside disposable single-volume Sandbox runs (see [SECURITY.md](SECURITY.md) Section 4).
 
 ---
@@ -113,7 +118,7 @@ RustyFiles-CE-v1.3.0-Portable/
 │   └── rustyfiles-shellguard.exe   # Optional shell guard helper
 ├── docs/screenshots/               # Sanitized Sandbox screenshots referenced by README.md
 ├── third_party_source/mpl-2.0/     # Exact Cargo.lock-verified MPL-2.0 .crate source archives (14 crates)
-├── Build_Manifest.json             # Exact Git commit SHA, Cargo.lock SHA-256 & compiler flags
+├── Build_Manifest.json             # Tested build commit/tree, publication HEAD, Cargo.lock SHA-256 & flags
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── LICENSE
@@ -146,7 +151,7 @@ Get-Content .\SHA256.txt | ForEach-Object {
 }
 ```
 
-Exact build provenance (`git_commit`, `source_git_tree`, `cargo_lock_sha256`, `rustc_version`, and `rustflags`) is recorded in `Build_Manifest.json`, matching `rustyfiles.exe --version` and the Sandbox-verified runtime digests.
+Exact build and publication provenance is recorded in `Build_Manifest.json`: `tested_build_commit` (`ceb3251545ac519a461b414bb09e385d128d5570`, embedded as `ceb3251` in `rustyfiles.exe --version`) and `tested_build_tree` (`2f0b57c965f46fc951c5e5c423427a8ebf6f836c`) identify the exact compiled and Sandbox-tested binaries, while `publication_head_commit` records the subsequent documentation-only Git `HEAD` separately alongside `cargo_lock_sha256`, `rustc_version`, and `rustflags`.
 
 ### Step 2 — Launch in Strict Portable Mode
 
