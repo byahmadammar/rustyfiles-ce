@@ -641,7 +641,7 @@ impl Render for HoverTipView {
             return div().size_full().into_any_element();
         };
         let p = Palette::for_window(window);
-        let card = crate::folder_view::item_tip_card(&d.entry, d.path.as_ref(), d.folder_size.clone(), &d.media, d.git, &p);
+        let card = crate::folder_view::item_tip_card(&d.entry, d.path.as_ref(), d.folder_size.clone(), &d.media, d.git, &p, window, self.tip_w);
         let probe = self.probe.clone();
         let generation = self.generation;
         // The fixed width (window width minus padding and border) makes the measured height the one the final window gets,
