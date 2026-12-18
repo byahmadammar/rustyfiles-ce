@@ -35,6 +35,10 @@ pub(crate) fn settle(cx: &mut App, switcher_preview: bool) {
     if what == Next::Nothing {
         return;
     }
+    // (issue 3699: a window that was slow to go leaves a line that says how slow, with the steps' own lines before it)
+    if let Some(took) = crate::workspace::close_took().filter(|t| t.as_millis() >= 300) {
+        log::warn!("close: the last window was gone {} ms after it was asked to close", took.as_millis());
+    }
     crate::hover_tip::shutdown(cx);
     // menus / flyouts left behind go too
     for w in cx.windows() {

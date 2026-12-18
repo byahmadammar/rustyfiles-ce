@@ -1578,6 +1578,33 @@ pub fn refresh_places_everywhere(cx: &mut App) {
     }
 }
 
+/// When a main window was last asked to close (its close button, Alt+F4): what [`close_took`] measures from.
+static CLOSE_ASKED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+fn note_close_asked() {
+    if let Ok(mut g) = CLOSE_ASKED.lock() {
+        *g = Some(std::time::Instant::now());
+    }
+}
+
+/// How long ago the window that has just gone was asked to close; asked once.
+pub(crate) fn close_took() -> Option<std::time::Duration> {
+    CLOSE_ASKED.lock().ok().and_then(|mut g| g.take()).map(|t| t.elapsed())
+}
+
+/// Runs one step of closing a window and says so in the log when it held the window for long. WHY: two users report a window that
+/// takes one to two seconds to close once it has stood open for a while (issue 3699), with "ui held" in their logs and nothing that
+/// names the step; here it closes in 6 ms whatever is tried. A reporter's log holds warnings only, so a slow step is a warning.
+fn timed_close_step<R>(what: &str, f: impl FnOnce() -> R) -> R {
+    let t = std::time::Instant::now();
+    let r = f();
+    let ms = t.elapsed().as_millis();
+    if ms >= 150 {
+        log::warn!("close: {what} took {ms} ms");
+    }
+    r
+}
+
 pub fn save_all_sessions(cx: &mut App) {
     let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
     for (handle, ws) in list {
@@ -2291,10 +2318,11 @@ impl Workspace {
         .detach();
         let ws = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
+            note_close_asked();
             if let Some(ws) = ws.upgrade() {
-                ws.update(cx, |w, cx| w.save_session(window, cx));
+                timed_close_step("saving the session and the settings", || ws.update(cx, |w, cx| w.save_session(window, cx)));
             }
-            Self::release_preview_host(window);
+            timed_close_step("releasing the preview host", || Self::release_preview_host(window));
             true
         });
         let prefs = cx.global::<crate::settings::Settings>().clone();
