@@ -1,72 +1,67 @@
 # Security Policy (`RustyFiles Community Enhanced`)
 
 > **Important Scope Notice**  
-> This document applies to **RustyFiles Community Enhanced (`rustyfiles-ce`)**, an independent, unofficial MIT-licensed fork of [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles).  
+> This document applies to **RustyFiles Community Enhanced (`rustyfiles-ce`)**, an independent, unofficial MIT-licensed fork of [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles) (Copyright (c) 2026 Özer Güzel).  
 > Do **not** submit fork-specific issues or custom binary reports to the upstream maintainer unless you have reproduced the vulnerability on an unmodified official release of `gelenmedya/rustyfiles`.
 
 ---
 
-## 1. Supported Versions
+## 1. Supported Versions & Release Classification
 
-| Version / Branch | Status | Notes |
+| Version / Branch | Classification | Notes |
 |---|---|---|
-| `v1.3.0-ce.1` (`ce-v1.3.0`) | **Supported (Recommended)** | Official upstream `v1.3.0` (`e8df0b43`) migrated with all CE hardening, Everything IPC, Arabic/RTL & Stage 5A fixes |
+| `v1.3.0-ce.1` (`ce-v1.3.0`) | **Unsigned Windows x64 Portable Beta (Pre-release)** | Migrated onto upstream `v1.3.0` (`e8df0b43`) with CE file-integrity, Everything IPC, Arabic/RTL, and zero-import Portable privacy hardening |
 | `v1.2.2-ce.1` (`community-enhanced`) | **Maintenance** | Audited `v1.2.2` baseline |
-| Older / unverified commits | Unsupported | Rebuild from latest audited `ce-v1.3.0` HEAD |
+| Older / unverified commits | Unsupported | Rebuild from latest audited `ce-v1.3.0` HEAD with `--locked` |
 
-### Disabled Auto-Updater Policy
+### Disabled Auto-Updater & Fork Workflow Policy
 
-Unlike upstream `rustyfiles`, **automatic background self-updates are intentionally disabled (fail-closed)** in `RustyFiles Community Enhanced`:
-- Upstream release feeds are never polled or applied automatically, preventing an upstream or network-delivered binary from silently overwriting your audited fork build.
-- Updates to this fork must be reviewed in Git, built with `--locked`, or verified manually against `SHA256.txt` before deployment.
+- **Automatic background self-updates are disabled (fail-closed)**: `PINNED_UPDATE_SIGNER = None` and `PINNED_UPDATE_FEED = None` prevent upstream or network-delivered binaries from silently overwriting your audited fork build.
+- **Inherited upstream release/publishing GitHub Actions are disabled**: Upstream tag-release, WinGet (`gelenmedya.rustyfiles`), SignPath, VirusTotal auto-upload, badge force-push, and automated issue-write workflows are fail-closed with `permissions: {}` in `.github/workflows/`.
 
 ---
 
 ## 2. Reporting a Vulnerability
 
-If you discover a security or data-integrity vulnerability in **RustyFiles Community Enhanced**:
-
-1. **Report Privately**: Use GitHub's **Private Vulnerability Reporting** (`Security › Advisories › Report a vulnerability`) on the repository hosting this fork rather than opening a public issue with exploit details.
-2. **Upstream Overlap**: If the vulnerability affects unmodified upstream [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles), please also report it privately to upstream via [`gelenmedya/rustyfiles/security/advisories/new`](https://github.com/gelenmedya/rustyfiles/security/advisories/new) so all users benefit from coordinated remediation.
+1. **Report Privately**: Use GitHub's **Private Vulnerability Reporting** (`Security › Advisories › Report a vulnerability`) on [`byahmadammar/rustyfiles-ce`](https://github.com/byahmadammar/rustyfiles-ce/security/advisories/new) rather than opening a public issue with exploit details.
+2. **Upstream Overlap**: If the issue also affects unmodified upstream [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles), please report it privately to [`gelenmedya/rustyfiles/security/advisories/new`](https://github.com/gelenmedya/rustyfiles/security/advisories/new) for coordinated remediation.
 3. **Include Reproducible Evidence**:
    - Exact commit SHA (`rustyfiles.exe --version` / `Build_Manifest.json`).
-   - Step-by-step reproduction inside **Windows Sandbox** or an isolated VM using synthetic files only.
-   - Expected vs. actual security or file-integrity outcome.
+   - Minimal reproduction steps inside **Windows Sandbox** or a disposable VM using synthetic data only.
 
 ---
 
 ## 3. Security Architecture & Hardening Controls
 
-### Least Privilege & Opt-In Catalogs
-- The main UI (`rustyfiles.exe`) and previewer (`directlook.exe`) run under a **standard user token**.
-- Running the file manager UI elevated as Administrator is neither required nor recommended.
-- Optional high-impact features—including **Ferry** local-network sharing, **Default File Manager** registry takeover, **Open/Save Dialog** COM registration, **Shell Dock**, **Add-on / Icon-Theme remote catalogue fetches**, and the **Administrator Helper** scheduled task—are **disabled by default**.
+### Least Privilege, Opt-In Integrations & Zero-Import Portable Mode
+- The main UI (`rustyfiles.exe`) and previewer (`directlook.exe`) run under a **standard user token**; running the UI elevated as Administrator is neither required nor recommended.
+- Optional high-impact integrations—**Ferry** LAN sharing, **Default File Manager** HKCU takeover, **Open/Save Dialog** COM registration, **Shell Dock**, **`Seer`** IPC, **USB stop hotkey**, **Chrome/Edge bookmark search** (`quick_search_bookmarks = false`), **Add-on / Icon-Theme remote catalogue fetches**, and the **Administrator Helper** scheduled task—are **disabled by default**.
+- **Strict Portable Isolation (`.portable`)**: On both first launch (empty `data\`) and subsequent launches, Portable Mode never auto-imports or copies files from `%APPDATA%\rustyfiles`, `%LOCALAPPDATA%\rustyfiles`, `%LOCALAPPDATA%\RustyFilesCE`, or sibling `.portable` directories, and skips startup HKCU/dialog registration healing.
 
 ### File-Operation, Archive & Reparse-Point Defenses
-- **Controlled Staging**: File copies and replacements write into `SE_DACL_PROTECTED` `.rfstage-*` directories with exclusive `FILE_SHARE_READ` kernel handles (`OwnedPartHandle`), preventing concurrent tampering before atomic `FileRenameInfo` (`ReplaceIfExists = FALSE`) commit.
+- **Controlled Staging**: Copies and replacements stage into `SE_DACL_PROTECTED` `.rfstage-*` directories using exclusive `FILE_SHARE_READ` handles (`OwnedPartHandle`) before atomic `SetFileInformationByHandle(FileRenameInfo)` (`ReplaceIfExists = FALSE`) commit.
 - **MFT Identity Pinning**: Source files, destination directories, resumed partials, and replacement targets are bound by `(volume_serial, file_index_high, file_index_low)` handle identities rather than unverified path strings.
-- **Reparse & Junction Guards**: Source and destination ancestor chains are checked against late junction/symlink redirection (`FILE_FLAG_OPEN_REPARSE_POINT`), failing closed without following untrusted reparse targets or falling back silently to destructive shell moves.
-- **NTFS Stream & Mark-of-the-Web Preservation**: Named NTFS `$DATA` streams (including `:Zone.Identifier` Mark-of-the-Web on NTFS targets) are preserved and verified byte-for-byte; WSL `Zone.Identifier` dropping remains strictly opt-in (`DROP_WSL_ZONE`).
-- **Archive & Bundle Hardening (`rf-archive` & `vendor/velopack`)**: Upgrades vendored `velopack` to `zip 9.9.0`, enforces strict path-traversal and link checks on archive extraction, and bounds preview memory consumption.
-- **BiDi Filename Spoofing Neutralization**: Unicode BiDi override code points (`U+202A..=U+202E`, such as `RLO` `U+202E`) are stripped from rendered UI labels and flagged with an explicit `[!BiDi]` indicator.
+- **Reparse & Junction Guards**: Source and destination ancestor chains are checked against late junction/symlink redirection (`FILE_FLAG_OPEN_REPARSE_POINT`), failing closed without following untrusted reparse targets.
+- **NTFS Stream Preservation**: Named NTFS `$DATA` streams are preserved and verified byte-for-byte; move sources are retained whenever a target filesystem cannot preserve named streams.
+- **Archive & Bundle Hardening (`rf-archive` & `vendor/velopack`)**: Upgrades vendored `velopack` to `zip 9.9.0`, rejects absolute/traversal archive entries, and enforces `SE_DACL_PROTECTED` bundle staging.
+- **BiDi Filename Spoofing Neutralization**: Unicode BiDi override code points (`U+202A..=U+202E`) are stripped from rendered labels and flagged with an explicit `[!BiDi]` badge.
 
 ### Everything IPC & Dock Start-Pane Security Boundaries
 - Communicates exclusively via local Windows `WM_COPYDATA` IPC (`EVERYTHING_IPC_WNDCLASS`) — **never** over HTTP, ETP, FTP, or network sockets.
-- Verifies the IPC server process executable path and specific Authenticode signature (`WSS_VERIFY_SPECIFIC` via `WinVerifyTrust`) before trusting results.
-- Filters returned candidate paths against the calling user's Windows access token (`AccessCheck`) across folder search, Quick Jump, Quick Search, and Dock Start-panel actions (`Open`, `Run as administrator`, `Open with`), canonicalizing and re-authorizing paths at launch time (`authorize_quick_search_path`).
-- Never reads or modifies `Everything.db` directly, and never logs personal filenames in telemetry or error reports.
+- Verifies the IPC server process executable path, `(HWND, PID, creation_time)` binding, and single-signer voidtools Authenticode signature (`WSS_VERIFY_SPECIFIC` via `WinVerifyTrust`).
+- Validates returned candidate paths under the calling user's process token via bounded filesystem open/metadata checks and root-to-leaf reparse-ancestor verification (`authorize_and_stat_candidate_bounded`, `MAX_REPARSE_DEPTH = 8`), and re-authorizes canonicalized paths at action time across folder search, Quick Search, and Dock Start-panel launches (`authorize_quick_search_path`) without logging rejected raw paths.
 
 ### Typed Registry Ownership & Rollback Hygiene
-- Optional HKCU shell/dialog registrations (`default_fm` and `dialog_reg`) record pre-existing keys and typed values (`REG_SZ`, `REG_EXPAND_SZ`, `REG_DWORD`, `REG_BINARY`, `RecycleBin` CLSID verbs) into a shared baseline (`OpenExistingRw`) before mutation and restore or prune only owned entries upon disable/uninstall, preserving third-party file managers (such as OneCommander or Files).
+- Optional HKCU shell/dialog registrations (`default_fm` and `dialog_reg`) record pre-existing keys and typed values (`REG_SZ`, `REG_EXPAND_SZ`, `REG_DWORD`, `REG_BINARY`, `RecycleBin` / `ThisPc` CLSID verbs) into a shared baseline before mutation and restore or prune only owned entries upon disable/uninstall.
 
 ---
 
 ## 4. Known Residual Risks & Threat-Model Boundaries
 
-No software can guarantee 100% security. Users and reviewers should account for the following documented boundaries:
+No software can guarantee 100% security. Reviewers and users should account for the following documented boundaries:
 
-1. **Runtime & Delay-Load DLL Hardening Boundary**: `rf_win::dll_guard::harden_process_checked()` applies `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` and `SetSearchPathMode` at the start of `main()`, all release deliverables link the MSVC CRT statically (`+crt-static`), and non-essential system DLLs are marked `/DELAYLOAD`. Because `kernel32.dll`/`ntdll.dll` resolve core boot imports before `main()`, always keep `rustyfiles.exe` inside its dedicated `current\` directory rather than loose inside an untrusted `Downloads` folder.
-2. **Unsigned Binary Distribution**: Unless signed by an organization's own Authenticode certificate, portable builds carry no digital signature. Always verify SHA-256 digests (`SHA256.txt`) over a trusted channel and never disable Microsoft Defender, SmartScreen, or UAC to run unverified binaries.
+1. **Process DLL Search-Order Boundary**: `rf_win::dll_guard::harden_process_checked()` calls `SetDllDirectoryW("")` and `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` (failing closed on error) at statement 1 of `main()` across all 5 `.exe` deliverables (`rustyfiles.exe`, `directlook.exe`, `rustyfiles-launcher.exe`, `rustyfiles-elevated.exe`, `rustyfiles-shellguard.exe`); `rustyfiles.exe` additionally marks 45 non-essential OS DLLs `/DELAYLOAD`, `rustyfiles_dialog.dll` loads `comdlg32.dll` per call with `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` so host processes are not mutated, and all deliverables link the MSVC CRT statically (`+crt-static`). Because Windows resolves core boot imports (`kernel32.dll` / `ntdll.dll`) before `main()`, always keep executables inside their dedicated `current\` folder rather than loose inside a shared `Downloads` directory.
+2. **Unsigned Binary Distribution**: Community builds are **unsigned** (`Authenticode: NotSigned`). Always verify SHA-256 digests (`SHA256.txt` / `.zip.sha256`) over a trusted channel or build from audited `--locked` source, and never disable Microsoft Defender, SmartScreen, or UAC.
 3. **Same-User Malware Out of Scope**: As a standard-user desktop application, RustyFiles CE cannot defend against malicious code already executing under the same Windows user SID or with Administrator/kernel privileges.
-4. **Archive & Media Preview Complexity**: Viewing untrusted archives (`rf-archive`), PDFs, images, or video streams parses complex binary formats. Preview untrusted files cautiously and keep Windows Defender active.
-5. **Verification Scope & Residual Hardware Boundaries**: Automated runtime verification was executed inside an offline Windows 11 Sandbox (`Networking: Disable`, `ClipboardRedirection: Disable`, `ProtectedClient: Enable`, `1520 × 823` virtual display, NTFS guest volume). Physical `3840 × 2160` 4K panel rendering, laptop battery consumption, physical `FAT32`/`exFAT` removable media, UIPI behavior when Everything's GUI window runs elevated as Administrator rather than under the standard user token, and full-machine reboot `ShellGuard` installer flows remain bounded outside disposable Sandbox runs.
+4. **Archive & Media Preview Complexity**: Viewing untrusted archives, PDFs, images, or audio/video streams parses complex binary formats. Preview untrusted files cautiously with Windows Defender active.
+5. **Sandbox Verification Scope & Portable Beta Boundaries**: Automated runtime QA (`25` test suites + multi-launch Portable `AppData`/`LocalAppData` privacy audit + GUI workflows) was executed inside an offline Windows 11 Sandbox (`1520 × 823` virtual display, single guest NTFS volume; `11` non-Everything upstream tests requiring external internet/4 GiB/RAR/interactive Recycle Bin Shell dialogs remain `#[ignore]`). Physical multi-disk / removable `FAT32`/`exFAT` hardware transfers, Recycle Bin round-trip restore under interactive Shell prompts, physical `3840 × 2160` 4K panel/battery profiling, Standard-User-to-Elevated-Everything UIPI, and full-machine Velopack installer/reboot `ShellGuard` flows remain bounded outside disposable Sandbox runs.

@@ -1,32 +1,42 @@
-# Privacy policy
+# Privacy Policy (`RustyFiles Community Enhanced`)
 
-rustyfiles has no telemetry, no analytics, no crash reporting and no accounts. It does not collect, store or send any information about
-you, your files or how you use it.
+> **Independent Fork Scope & Upstream Attribution**  
+> Adapted from the original privacy policy of [**gelenmedya/rustyfiles**](https://github.com/gelenmedya/rustyfiles) (`MIT License`, Copyright (c) 2026 **Özer Güzel**).  
+> This document describes the runtime privacy behavior of **RustyFiles Community Enhanced (`rustyfiles-ce`)**, an independent, unofficial open-source fork.
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person
-installing or operating it. The connections it can make are listed here, each with what starts it and how to turn it off.
+---
 
-| Connection | When | What is sent | How to turn it off |
+## 1. Core Privacy Posture
+
+**RustyFiles Community Enhanced** has **no telemetry, no analytics, no automatic crash uploads, and no user accounts**. It does not collect or transmit information about you, your files, or your search queries.
+
+Unlike upstream `rustyfiles`, this community fork additionally enforces **fail-closed offline defaults**:
+- **Automatic background update checks are disabled** (`auto_update = false`, no pinned remote update feed).
+- **Automatic background add-on / icon-theme catalogue checks are disabled** (`addons_auto_update = false`; remote catalogues are fetched only if you explicitly click to load them in `Settings › Add-ons`).
+- **HyperSearch web search and browser-bookmark profile reads are off by default** (`web_search = Off`, `quick_search_bookmarks = false`).
+
+---
+
+## 2. Strict Portable Mode Isolation (`.portable`)
+
+When `.portable` is present beside `current\rustyfiles.exe`:
+- **Zero Cross-Profile Auto-Import on First & Subsequent Launches**: Starting with an empty `data\` directory **never** reads, copies, or migrates settings, logs, tags, bookmarks, or history from `%APPDATA%\rustyfiles`, `%LOCALAPPDATA%\rustyfiles`, `%LOCALAPPDATA%\RustyFilesCE`, or adjacent sibling `.portable` folders. Importing settings requires explicit user action (`Settings › Import`).
+- **Confined Writable State**: Settings (`settings.toml`), logs (`rustyfiles.log`, `crash.log`), local name indexes (`index\`), thumbnail caches, and crash-recovery journals (`.jrn`) are written strictly under `<portable_root>\data\`.
+- **Host Profile Hygiene**: Portable Mode does not probe or modify host HKCU Default File Manager / Open-Save Dialog COM registrations on startup, does not scrape host `%APPDATA%\Microsoft\Windows\Recent` or `%LOCALAPPDATA%\Dropbox\info.json` automatically, and strips `search_history` when saving `settings.toml`.
+
+---
+
+## 3. Optional User-Initiated Network Connections
+
+No network connections are made unless explicitly initiated or enabled by the user:
+
+| Feature | Trigger Condition | Data Transmitted | Default State |
 |---|---|---|---|
-| **Updates** from GitHub (`api.github.com`, `github.com`) | Every two hours, only while Settings › About › "Download updates automatically" is on, and when you press "Check for updates" | An ordinary request for the list of releases, then the download of the new version | Turn "Download updates automatically" off. The Microsoft Store edition asks the Store instead, and the Store installs the update |
-| **Add-on catalogue** from GitHub (`raw.githubusercontent.com`) | When you open Settings › Add-ons, and when you install an add-on | An ordinary request for the catalogue file and the add-on's download | Do not open the Add-ons page |
-| **Weather in the Dock** from Open-Meteo (`api.open-meteo.com`, `geocoding-api.open-meteo.com`) | Only when the experimental Dock is on AND you typed a city, or turned on "Use my location" (both off by default); every 30 minutes | The city you typed, or your position rounded to about a kilometre | Leave the city empty and "Use my location" off |
-| **Web search** in HyperSearch | Only when you pick "Search the web" | Your search text, to the search engine you chose, in your browser | Do not pick a web result |
-| **Ferry** (files to your other computers) | Only when you turn Ferry on (off by default) | Device discovery and the files you send, on your local network only, directly between your devices | Leave Ferry off |
-| **Links** (GitHub, the website, Discord, donations, the speed test's share link) | Only when you click them | Your browser opens the page | Do not click them |
+| **Everything Search (`WM_COPYDATA` IPC)** | Local desktop IPC only when `Everything` is running under the same user session | Local Win32 window message (`0` TCP / `0` UDP sockets) | `Automatic` (strictly local, zero network) |
+| **Add-on / Theme Catalogue (`raw.githubusercontent.com`)** | Explicit user click to browse/install in `Settings › Add-ons` | Standard HTTPS `GET` for `addons.json` / `themes.json` or selected package | **Off until clicked** (`addons_auto_update = false`) |
+| **Dock Weather (`api.open-meteo.com`)** | Only if experimental Dock is enabled AND a city or location is configured | Configured city name or rounded coordinates | **Off** (`dock_enabled = false`) |
+| **HyperSearch Web Search** | Only if a web search engine is enabled in Settings and selected | Typed query opened in your default browser | **Off** (`WebSearch::Off`) |
+| **Ferry Local Network Transfer** | Only if Ferry is explicitly turned on in Settings | LAN peer discovery and user-selected files | **Off** (`ferry_enabled = false`) |
+| **External Links & Network Shares** | Clicking documentation links or opening SMB/FTP/SFTP paths | Standard browser navigation or user-authenticated share connection | User-initiated only |
 
-Network folders, FTP servers and phones you open are reached because you opened them, with the credentials you gave Windows or the app.
-
-## Third parties
-
-When one of the connections above is used, that service's own privacy policy applies:
-[GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement),
-[Open-Meteo](https://open-meteo.com/en/terms#privacy), and the search engine you chose in Settings.
-
-## Uninstalling
-
-rustyfiles is removed with Windows Settings › Apps › Installed apps › rustyfiles › Uninstall (or `scoop uninstall rustyfiles` for the
-Scoop copy). Your settings stay in `%APPDATA%\rustyfiles` until you delete that folder. Anything rustyfiles changed in
-Windows on your request (default file manager, Open / Save dialogs, the Dock) is given back when you turn it off in Settings.
-
-Questions: open an issue at https://github.com/gelenmedya/rustyfiles/issues.
+When you explicitly connect to a third-party service (such as GitHub or Open-Meteo), that service's own privacy policy governs the request.

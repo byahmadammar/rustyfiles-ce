@@ -1,6 +1,6 @@
 # Third-Party Notices (`RustyFiles Community Enhanced v1.3.0-ce.1`)
 
-> Generated offline from locked `Cargo.lock` (`sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`) at source commit `9fba870e0c713773f9d3b6d290639a9630bf4954` for `x86_64-pc-windows-msvc`.
+> Generated offline from locked `Cargo.lock` (`sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`) for `x86_64-pc-windows-msvc`.
 
 ## Scope Summary
 
@@ -8,6 +8,7 @@
 - **Windows `x86_64-pc-windows-msvc` resolved packages**: `771` (`15` internal workspace crates, `626` shipped runtime dependencies including vendored `velopack`, `49` compile-time proc-macros, `21` host `build.rs`-only crates, `60` dev/test-only crates)
 - **Non-Windows target-excluded `Cargo.lock` packages**: `293`
 - **Shipped external dependencies mapped below with verbatim notices**: `675` packages across `397` unique verbatim license/notice texts
+- **Shipped `MPL-2.0` runtime dependencies**: `14` unmodified crates (`0` locally modified covered files; exact `.crate` Source Code Form bundled under `third_party_source/mpl-2.0/` and listed below)
 - **Bundled voidtools Everything files (`Everything.exe`, `Everything*.dll`, SDK headers, DB)**: `0`
 
 ## Upstream Fork Notice (`gelenmedya/rustyfiles` `v1.3.0` — `MIT`)
@@ -35,6 +36,35 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
+
+## MPL-2.0 Section 3.2 Source Code Availability (`14` Shipped Unmodified Crates)
+
+Pursuant to **Section 3.2 of the Mozilla Public License, v. 2.0 (`MPL-2.0`)**, the Executable Form of **RustyFiles Community Enhanced** links unmodified compiled object code from the `14` `MPL-2.0`-licensed Rust crates listed below (`0` locally modified covered files across all `224` source files; verified byte-for-byte against `Cargo.lock` SHA-256 digests).
+
+*(Note: Two additional `MPL-2.0` entries exist in `Cargo.lock` for non-shipped/other-platform graph edges—`dwrote@0.11.5` [`sha256:ef9153be5fa3be5bbe0fb3ffebcb2fbbe648be423a98ff1eb4fb67b35d27b4b7`, unused on shipped Windows targets] and `cbindgen@0.29.4` [`sha256:4a3ef48be128735b7fb7cbeb37d4bc6c993db88ca9fb711a847b96ef2ad6f73e`, Apple Metal build-only]—neither is compiled into or distributed in the Windows `x86_64-pc-windows-msvc` executables.)*
+
+You may obtain the exact corresponding **Source Code Form** of every shipped `MPL-2.0` component at no charge in any of three ways:
+
+1. **Directly Inside the Portable `.zip` Bundle (Offline, Zero Network Required)**: Every exact `.crate` source tarball (`gzip`-compressed POSIX `tar`) is included inside `RustyFiles-CE-v1.3.0-Portable/third_party_source/mpl-2.0/<crate>-<version>.crate` and listed in `SHA256.txt` (extract with `tar -xzf third_party_source/mpl-2.0/<crate>-<version>.crate`).
+2. **Via Cargo Locked Fetch**: From this repository's source tree (`Cargo.lock` `sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`), run `cargo fetch --locked`, which downloads and cryptographically verifies each crate's exact SHA-256 digest into `$CARGO_HOME/registry/cache/`.
+3. **Direct Canonical Archive & Upstream Repository URLs**:
+
+| Crate | Locked Version | Locally Modified Files | Bundled Portable Path | `Cargo.lock` `.crate` SHA-256 | Canonical Source Archive & Upstream Repository |
+|---|---:|---:|---|---|---|
+| `option-ext` | `0.2.0` | `0` | `third_party_source/mpl-2.0/option-ext-0.2.0.crate` | `04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d` | https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate · https://github.com/soc/option-ext |
+| `symphonia` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-0.5.5.crate` | `5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039` | https://static.crates.io/crates/symphonia/symphonia-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-bundle-flac` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-bundle-flac-0.5.5.crate` | `c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976` | https://static.crates.io/crates/symphonia-bundle-flac/symphonia-bundle-flac-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-bundle-mp3` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-bundle-mp3-0.5.5.crate` | `4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed` | https://static.crates.io/crates/symphonia-bundle-mp3/symphonia-bundle-mp3-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-aac` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-codec-aac-0.5.5.crate` | `4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790` | https://static.crates.io/crates/symphonia-codec-aac/symphonia-codec-aac-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-alac` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-codec-alac-0.5.5.crate` | `8413fa754942ac16a73634c9dfd1500ed5c61430956b33728567f667fdd393ab` | https://static.crates.io/crates/symphonia-codec-alac/symphonia-codec-alac-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-pcm` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-codec-pcm-0.5.5.crate` | `4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95` | https://static.crates.io/crates/symphonia-codec-pcm/symphonia-codec-pcm-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-codec-vorbis` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-codec-vorbis-0.5.5.crate` | `f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73` | https://static.crates.io/crates/symphonia-codec-vorbis/symphonia-codec-vorbis-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-core` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-core-0.5.5.crate` | `ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af` | https://static.crates.io/crates/symphonia-core/symphonia-core-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-isomp4` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-format-isomp4-0.5.5.crate` | `243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5` | https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-ogg` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-format-ogg-0.5.5.crate` | `2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb` | https://static.crates.io/crates/symphonia-format-ogg/symphonia-format-ogg-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-format-riff` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-format-riff-0.5.5.crate` | `c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f` | https://static.crates.io/crates/symphonia-format-riff/symphonia-format-riff-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-metadata` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-metadata-0.5.5.crate` | `36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16` | https://static.crates.io/crates/symphonia-metadata/symphonia-metadata-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
+| `symphonia-utils-xiph` | `0.5.5` | `0` | `third_party_source/mpl-2.0/symphonia-utils-xiph-0.5.5.crate` | `ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16` | https://static.crates.io/crates/symphonia-utils-xiph/symphonia-utils-xiph-0.5.5.crate · https://github.com/pdeljanov/Symphonia |
 
 ## 1. Shipped Package Versioned Attribution Map
 

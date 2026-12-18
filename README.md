@@ -1,28 +1,28 @@
-# RustyFiles Community Enhanced (`rustyfiles-ce` `v1.3.0-ce.1`)
+# RustyFiles Community Enhanced (`rustyfiles-ce` `v1.3.0-ce.1` — Portable Beta)
 
-> **Independent, Unofficial MIT-Licensed Community Fork**  
+> **Independent, Unofficial MIT-Licensed Community Fork (Unsigned Windows x64 Portable Beta / Pre-release)**  
 > **RustyFiles Community Enhanced (`rustyfiles-ce`)** is an independent, unofficial open-source fork of [**gelenmedya/rustyfiles**](https://github.com/gelenmedya/rustyfiles) (`v1.3.0`, upstream commit `e8df0b4388445d16aad6bc0143b88ce3465b6105`), originally created by **Özer Güzel ([gelenmedya](https://github.com/gelenmedya))** and distributed under the [MIT License](LICENSE).  
-> This fork is **not** affiliated with, endorsed by, or maintained by the upstream author. Automatic background updates from upstream release feeds are intentionally disabled (`auto_update = false`, fail-closed) so official upstream installations and this community fork never silently overwrite one another. Please do **not** report fork-specific bugs or custom binary issues to the upstream repository.
+> This fork is **not** affiliated with, endorsed by, or maintained by the upstream author. Automatic background updates from upstream release feeds are intentionally disabled (`auto_update = false`, fail-closed) and inherited upstream release/WinGet/SignPath/VirusTotal GitHub Actions workflows are disabled so official releases and this community fork never overwrite or impersonate one another. Please do **not** report fork-specific bugs or custom binary issues to the upstream repository.
 
 ---
 
 ## Overview (English)
 
-**RustyFiles Community Enhanced (`v1.3.0-ce.1`)** builds on upstream RustyFiles `v1.3.0`'s multi-threaded Rust + Direct3D 11 GPUI architecture for Windows 11, focusing on **crash-safe file-operation integrity, least-privilege security defaults, coverage-aware local [Everything](https://www.voidtools.com/) IPC search with automatic Native Fallback, full Arabic (`العربية`) & mixed-BiDi DirectWrite rendering, and strict Portable Mode isolation**.
+**RustyFiles Community Enhanced (`v1.3.0-ce.1`)** builds on upstream RustyFiles `v1.3.0`'s multi-threaded Rust + Direct3D 11 GPUI architecture for Windows 11, focusing on **crash-safe file-operation integrity, least-privilege offline defaults, zero-import Portable Mode isolation across `AppData` and `LocalAppData`, coverage-aware local [Everything](https://www.voidtools.com/) IPC search with automatic Native Fallback, and full Arabic (`العربية`) & mixed-BiDi DirectWrite rendering**.
 
 ## نبذة بالعربية (Brief Arabic Overview)
 
 <div dir="rtl" align="right">
 
-**RustyFiles Community Enhanced (`v1.3.0-ce.1`)** هي نسخة مجتمعية مستقلة وغير رسمية (Fork) مرخّصة بموجب رخصة `MIT`، مبنية على الإصدار `v1.3.0` (`e8df0b43`) من مشروع [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles) للمطوّر **Özer Güzel (`gelenmedya`)**.
+**RustyFiles Community Enhanced (`v1.3.0-ce.1`)** هي نسخة مجتمعية تجريبية مستقلة وغير رسمية (`Unsigned Windows x64 Portable Beta / Pre-release`) مرخّصة بموجب رخصة `MIT`، مبنية على الإصدار `v1.3.0` (`e8df0b43`) من مشروع [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles) للمطوّر **Özer Güzel (`gelenmedya`)**.
 
-تركّز هذه النسخة المحمولة (`Portable Edition`) لنظام Windows 11 على خمس ركائز أساسية دون أي اتصال خلفي بالشبكة:
+تركّز هذه النسخة المحمولة لنظام Windows 11 على خمس ركائز أساسية دون أي اتصال خلفي بالشبكة:
 
 - **سلامة نقل الملفات والتعافي من الأعطال (`rf-win`)**: تنفيذ عمليات النسخ والاستبدال عبر مجلدات مرحلية محمية (`.rfstage-*` بصلاحية `SE_DACL_PROTECTED`) مع تثبيت هوية الملفات عبر معرّفات `MFT` وسجلات تعافٍ متينة (`.jrn`) وحفظ تدفقات `NTFS` البديلة (`$DATA`).
-- **بحث فوري آمن عبر `Everything` المحلي مع بديل تلقائي (`Native Fallback`)**: التكامل مع برنامج `Everything` المثبّت لدى المستخدم حصريًا عبر قناة `WM_COPYDATA` المحلية (`0` منافذ `TCP/UDP`) مع التحقق من التوقيع الرقمي (`WinVerifyTrust`) وصلاحيات المستخدم (`AccessCheck`)، والتحوّل التلقائي إلى `RustyFiles Native Search` في المجلدات غير المفهرسة دون تضمين أي ملفات تنفيذية خاصة بـ `Everything`.
+- **عزل محمول صارم بدون استيراد تلقائي (`.portable`)**: عند التشغيل الأول والتشغيلات اللاحقة، لا تقرأ النسخة المحمولة ولا تستورد ولا تكتب أي إعدادات أو سجلات من `%APPDATA%\rustyfiles` أو `%LOCALAPPDATA%\rustyfiles` أو أي نسخة محمولة مجاورة بدون إذن صريح (`Settings › Import`)، مع حصر جميع الملفات داخل مجلد `data\` المحلي.
+- **بحث فوري آمن عبر `Everything` المحلي مع بديل تلقائي (`Native Fallback`)**: التكامل مع برنامج `Everything` المثبّت لدى المستخدم حصريًا عبر قناة `WM_COPYDATA` المحلية (`0` منافذ `TCP/UDP` في `Everything.exe`) مع التحقق من التوقيع الرقمي (`WinVerifyTrust`) وصلاحيات فتح الملف والمسار برمز المستخدم الحالي، والتحوّل التلقائي إلى `RustyFiles Native Search` في المجلدات غير المفهرسة دون تضمين أي ملفات تنفيذية خاصة بـ `Everything`.
 - **دعم كامل للعربية واتجاه `RTL` عبر `DirectWrite`**: تفعيل واجهة `العربية` بالكامل، وتنسيق الفقرات والبطاقات متعددة الأسطر من اليمين إلى اليسار، وضبط علامات الاتجاه (`LRM`/`RLM`) لأسماء الملفات المختلطة مثل `تقرير_الأمان_2026.txt` والأقراص `قرص محلي (C:)`، مع تحذير `[!BiDi]` ضد محارف التمويه الاتجاهي.
-- **مبدأ أقل الصلاحيات (`Least Privilege`) والعزل المحمول الصارم (`.portable`)**: تعطيل التحديث التلقائي الخلفي والميزات عالية المخاطر افتراضيًا، وحصر جميع الإعدادات والسجلات داخل مجلد `data\` المحلي دون كتابة أي بايت في `%APPDATA%\rustyfiles`.
-- **إفصاح أمني صريح**: الملفات التنفيذية المجتمعية غير موقّعة بشهادة `Authenticode`؛ يُرجى التحقق دائمًا من بصمات `SHA-256` عبر ملف `SHA256.txt` قبل التشغيل أو البناء مباشرةً من المصدر باستخدام `--locked`.
+- **إفصاح أمني وحقوقي صريح**: الملفات التنفيذية غير موقّعة بشهادة `Authenticode` (توزيع `Portable Beta` مخصّص للمراجعة والتجربة المعزولة)؛ تحقّق دائمًا من بصمات `SHA-256` عبر `SHA256.txt`، وتوفّر الحزمة المصادر الكاملة المطابقة لـ `14` مكتبة مرخّصة تحت `MPL-2.0` داخل `third_party_source/mpl-2.0/`.
 
 </div>
 
@@ -31,35 +31,34 @@
 ## Key Enhancements Over Upstream `v1.3.0`
 
 1. **Data-Integrity & Crash-Safe File Operations (`rf-win`)**
-   - **Handle-Pinned Controlled Staging**: Cross-volume copies and replacements stage into `SE_DACL_PROTECTED` `.rfstage-*` directories using exclusive `FILE_SHARE_READ` handles (`OwnedPartHandle`) and handle-based `SetFileInformationByHandle(FileRenameInfo)` commits (`ReplaceIfExists = FALSE`).
-   - **MFT Inode Verification Across `CopyFile2` & Resume**: Captures destination MFT `(volume_serial, file_index_high, file_index_low)` directly from `CopyFile2`'s open `hDestinationFile` handle on `COPYFILE2_CALLBACK_STREAM_STARTED`, rejecting pre-write and pre-commit path or junction substitutions without modifying unrelated files or attributes.
+   - **Handle-Pinned Controlled Staging**: Copies and replacements stage into `SE_DACL_PROTECTED` `.rfstage-*` directories using exclusive `FILE_SHARE_READ` handles (`OwnedPartHandle`) and handle-based `SetFileInformationByHandle(FileRenameInfo)` commits (`ReplaceIfExists = FALSE`).
+   - **MFT Inode Verification Across `CopyFile2` & Resume**: Captures destination MFT `(volume_serial, file_index_high, file_index_low)` directly from `CopyFile2`'s open `hDestinationFile` handle on `COPYFILE2_CALLBACK_STREAM_STARTED`, rejecting pre-write and pre-commit path or junction substitutions without modifying unrelated files.
    - **Durable Crash-Recovery Journals**: Flushes `"T"` (owned partial), `"TR"` (partial relocation intent), `"RA"` (move-aside replacement backup), `"RC"` (replacement clear), and `"F"` (verified completion) records via `FlushFileBuffers` before mutating or deleting source/target state.
-   - **NTFS Alternate Data Stream (`$DATA`) Preservation**: Enumerates and verifies named NTFS `$DATA` streams byte-for-byte across both handle-streamed and restartable transfers, retaining move sources intact whenever a destination filesystem (such as `FAT32`/`exFAT`) cannot preserve named streams.
+   - **NTFS Alternate Data Stream (`$DATA`) Preservation**: Enumerates and verifies named NTFS `$DATA` streams byte-for-byte across both handle-streamed and restartable transfers, retaining move sources intact whenever a destination filesystem cannot preserve named streams.
 
 2. **Hardened Local Everything Search (`WM_COPYDATA` IPC + Coverage-Aware Fallback)**
-   - **Configurable Search Engine (`Settings › Search`)**: Select `Automatic` (default), `Everything`, or `RustyFiles Native Search` (enforced consistently across Omnibar search, Quick Search, and `Ctrl+G` Quick Jump).
-   - **Strictly Local IPC (`0` Sockets)**: Queries a user-installed local [voidtools Everything](https://www.voidtools.com/) instance strictly over local `WM_COPYDATA` (`EVERYTHING_IPC_WNDCLASS`) with **zero** HTTP, ETP, FTP, or TCP/UDP sockets.
-   - **Peer Authenticode, Caller-Token ACLs & Launch Re-Authorization**: Validates the Everything IPC window owner's executable path and specific Authenticode signature (`WSS_VERIFY_SPECIFIC` via `WinVerifyTrust`), enforces caller-token Windows ACL visibility (`AccessCheck`), and re-authorizes canonicalized paths at launch time across Quick Search and Dock Start-panel actions (`Open`, `Run as administrator`, `Open with`).
-   - **Scope-Coverage Classification (`Complete` / `PartiallyIndexed` / `Unindexed`)**: Detects unindexed or partially indexed folders/drives and automatically falls back to (or case-insensitively merges with) RustyFiles Native Search while displaying a persistent provenance pill (`Everything · Ready` / `Native Fallback` / `Native`).
-   - **Clean License Separation**: Zero Everything binaries (`Everything.exe`, `Everything*.dll`), SDK headers, or databases are bundled in this repository or its portable ZIP release.
+   - **Configurable Search Engine (`Settings › Search`)**: Select `Automatic` (default), `Everything`, or `RustyFiles Native Search` (enforced across Omnibar search, Quick Search, and `Ctrl+G` Quick Jump).
+   - **Strictly Local IPC**: Queries a user-installed local [voidtools Everything](https://www.voidtools.com/) instance strictly over local `WM_COPYDATA` (`EVERYTHING_IPC_WNDCLASS`) with **zero** HTTP, ETP, FTP, or network socket usage.
+   - **Peer Authenticode & Caller-Token Path Authorization**: Validates the Everything IPC window owner's executable path, `(HWND, PID, creation_time)` binding, and single-signer voidtools Authenticode signature (`WSS_VERIFY_SPECIFIC` via `WinVerifyTrust`); verifies candidate paths under the caller's process token via bounded filesystem open/metadata checks and root-to-leaf reparse-ancestor checks (`MAX_REPARSE_DEPTH = 8`); and re-authorizes canonicalized paths at launch time across Quick Search and Dock Start-panel actions (`Open`, `Run as administrator`, `Open with`) with rejected paths redacted from local logs.
+   - **Scope-Coverage Classification (`Complete` / `PartiallyIndexed` / `Unindexed`)**: Detects unindexed or partially indexed folders/drives and automatically falls back to (or case-insensitively merges with) RustyFiles Native Search while displaying a provenance pill (`Everything · Ready` / `Native Fallback` / `Native`).
+   - **Clean License Separation**: Zero Everything binaries (`Everything.exe`, `Everything*.dll`), SDK headers, or databases are bundled.
 
 3. **Arabic Localization, DirectWrite Multi-Line RTL & 4K Contrast (`rf-app`)**
-   - **Complete Arabic UI (`العربية`)**: Unlocked `"ar"` in `Settings › Language` with verified DirectWrite connected-script shaping, completed `locales/ar.json` translations, and live search placeholder updates on locale switch.
-   - **Multi-Line RTL Word-Wrapping & Mirrored Settings Cards**: Word-wraps multi-line RTL paragraphs and Settings card descriptions using GPUI `shape_line` measurements (`rtl_multiline_block`) so right-aligned Arabic paragraphs flow top-to-bottom without line-order inversion, paired with mirrored RTL card controls.
-   - **DirectWrite `LRM`/`RLM` BiDi Reinforcement & Spoofing Defense**: Reinforces mixed Arabic/Latin filenames (`تقرير_الأمان_2026.txt`), drive labels (`قرص محلي (C:)`), and mixed technical messages with Unicode 1.1 strong directional marks (`\u{200E}` / `\u{200F}`) and directional isolates so extensions and drive letters stay unflipped, while stripping `U+202A..=U+202E` BiDi overrides and surfacing an explicit `[!BiDi]` warning badge.
+   - **Complete Arabic UI (`العربية`)**: Unlocked `"ar"` in `Settings › Language` with DirectWrite connected-script shaping, completed `locales/ar.json` translations, and live search placeholder updates on locale switch.
+   - **Multi-Line RTL Word-Wrapping & Mirrored Settings Cards**: Word-wraps multi-line RTL paragraphs and Settings card descriptions via GPUI `shape_line` measurements (`rtl_multiline_block`) so right-aligned Arabic text flows top-to-bottom without line-order inversion, paired with mirrored RTL card controls.
+   - **DirectWrite `LRM`/`RLM` BiDi Reinforcement & Spoofing Defense**: Reinforces mixed Arabic/Latin filenames (`تقرير_الأمان_2026.txt`), drive labels (`قرص محلي (C:)`), mixed technical messages, and Dual-Pane breadcrumb steps with Unicode 1.1 strong marks (`\u{200E}` / `\u{200F}`) and directional isolates, while stripping `U+202A..=U+202E` BiDi overrides with an explicit `[!BiDi]` warning badge.
    - **4K UHD Contrast Parity**: Tuned `Palette::text_tertiary` alpha across Light (`0.56`), Dark (`0.60`), and Pure Black (`0.58`) themes for WCAG 2.2 AA readability, with promotional/seasonal banners suppressed.
 
-4. **Least-Privilege Defaults, Supply-Chain Hardening & Strict Portable Mode**
-   - **Process DLL Search-Order Hardening**: Enforces `rf_win::dll_guard::harden_process_checked()` (`SetDllDirectoryW("")` + `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`) at statement 1 across all 5 executables and `rustyfiles_dialog.dll`, paired with MSVC `/DELAYLOAD` link flags, static CRT (`+crt-static`), `--remap-path-prefix`, and `/PDBALTPATH:%_PDB%`.
-   - **Fail-Closed Updater & Opt-In Catalogs**: Automatic background self-updating, background tray residency (`run_in_background = false`), and background add-on/icon-theme remote catalogue requests are disabled by default; vendored `velopack` is upgraded to `zip 9.9.0`.
-   - **High-Risk Integrations Disabled by Default**: Local network sharing (`Ferry`), Windows Explorer default-handler takeover, Open/Save dialog COM registration, Shell Dock, `Seer` spacebar IPC, USB stop hotkey, and elevated Task Scheduler helpers are off by default and protected by typed HKCU Registry rollback baselines.
-   - **Strict Portable Isolation**: Placing `.portable` beside `current\rustyfiles.exe` confines all settings, logs, index files, and `.jrn` crash-recovery journals to `<portable_root>\data\`, leaves `%APPDATA%\rustyfiles` completely untouched (`0` bytes written), and keeps typed search history in memory only.
+4. **Zero-Import Portable Privacy, Least-Privilege Defaults & Supply-Chain Hardening**
+   - **Zero-Import Portable Isolation (`.portable`)**: On both first launch (empty `data\`) and subsequent launches, Portable Mode **never** auto-imports or copies files from `%APPDATA%\rustyfiles`, `%LOCALAPPDATA%\rustyfiles`, `%LOCALAPPDATA%\RustyFilesCE`, or adjacent sibling `.portable` folders, skips startup HKCU/dialog registration healing and host `Recent`/`Dropbox`/Chrome/Edge bookmark scraping, confines all writable runtime state to `<portable_root>\data\`, and keeps typed search history in memory only (see [PRIVACY.md](PRIVACY.md)).
+   - **Process DLL Search-Order Hardening**: Enforces fail-closed `SetDllDirectoryW("")` + `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` at statement 1 of `main()` across all 5 `.exe` executables, pairs with `/DELAYLOAD` for 45 non-essential OS DLLs on `rustyfiles.exe` and per-call `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` in `rustyfiles_dialog.dll`, links the MSVC CRT statically (`+crt-static`), and compiles with ordered `--remap-path-prefix` and `/PDBALTPATH:%_PDB%`.
+   - **Fail-Closed Updater & Opt-In Integrations**: Automatic background updates, tray residency (`run_in_background = false`), background add-on/theme remote catalogue polling, `Ferry` LAN sharing, Explorer takeover, Open/Save COM registration, Shell Dock, `Seer` IPC, USB stop hotkey, and Task Scheduler admin helpers are off by default; vendored `velopack` uses `zip 9.9.0`.
 
 ---
 
 ## Screenshots (Captured in Isolated Offline Windows 11 Sandbox)
 
-> All screenshots below were captured inside an offline, network-disabled **Windows 11 Sandbox** (`WDAGUtilityAccount`, `Networking=Disable`) using synthetic multilingual test files only (`0` personal or host files, `0` EXIF/text metadata chunks).
+> Captured inside an offline, network-disabled **Windows 11 Sandbox** (`WDAGUtilityAccount`, `Networking=Disable`) using synthetic multilingual test files only (`0` personal/host files, `0` EXIF/text metadata chunks). These images are also bundled inside the Portable `.zip` under `docs/screenshots/` for offline viewing.
 
 ### 1. Arabic RTL Settings, Multi-Line Right-Aligned Paragraphs & Mirrored Cards
 ![Arabic RTL Settings and Mirrored Multi-Line Cards](docs/screenshots/01_arabic_settings_multiline_cards.png)
@@ -77,77 +76,65 @@
 
 ## Measured Benchmarks & Sandbox Verification Disclosures
 
-All runtime measurements and automated regression suites below were executed on the verified `v1.3.0-ce.1` release binaries (source tree `c2cd78403de1c9493d24c95f95581fc9867fe561`, commit `04eb9bdc` / pre-rewrite build commit `9fba870e`) inside an offline **Windows 11 Sandbox** (`Windows 11 Build 26300`, `Networking=Disable`, `ClipboardRedirection=Disable`, `ProtectedClient=Enable`) hosted on:
-
-- **CPU**: Intel Core i7-9750H (6 cores / 12 threads, 2.60 GHz)
-- **RAM**: 16 GB DDR4
-- **GPU**: NVIDIA GeForce GTX 1650 + Intel UHD 630 (Direct3D 11.1)
-- **Storage**: 512 GB SATA SSD (NTFS guest volume)
-- **Sandbox Virtual Display**: `1520 × 823` (target host panel: `3840 × 2160` 4K UHD)
+Runtime benchmarks and automated regression suites were executed inside an offline **Windows 11 Sandbox** (`Windows 11 Build 26300`, `Networking=Disable`, `ClipboardRedirection=Disable`, `ProtectedClient=Enable`, `1520 × 823` virtual display, single guest NTFS volume) hosted on an Intel Core i7-9750H (6C/12T), 16 GB DDR4, NVIDIA GeForce GTX 1650 + Intel UHD 630 (Direct3D 11.1), 512 GB SATA SSD:
 
 ### 1. Local Search Latency (`>= 2,250` Synthetic Multilingual Files)
 
-Measured with live `WSS_VERIFY_SPECIFIC` Authenticode IPC peer verification and caller-token NTFS ACL (`AccessCheck`) filtering active across nested English, Arabic, mixed-BiDi, and CJK directories:
-
-| Metric | Everything Local IPC (`Automatic`) | RustyFiles Native Walk (Fallback) | Notes |
+| Metric | Everything Local IPC (`Automatic`) | RustyFiles Native Walk (Fallback) | Measurement Scope & Caveats |
 |---|---:|---:|---|
-| UI availability peek | **0.07 ms** (`71 µs`) | — | Non-blocking readiness check |
-| Warm query latency (`p50`) | **1.87 ms** (`1,870 µs`) | **16.07 ms** (`16,068 µs`) | **~8.6× faster** warm median via Everything IPC |
-| Warm query latency (`p95`) | **2.11 ms** (`2,107 µs`) | **16.36 ms** (`16,360 µs`) | Consistent ~2 ms tail latency |
-| Cold multipage query (`>= 2,250` hits + `WinVerifyTrust`) | **777.6 ms** (`777,553 µs`) | **22.34 ms** (first targeted walk) | Includes first-call Authenticode peer signature check |
-| Open TCP / UDP network sockets | **0 TCP / 0 UDP** | **0 TCP / 0 UDP** | Strictly local `WM_COPYDATA` / local filesystem I/O |
+| UI availability peek | **~0.07 ms** | — | Non-blocking window/readiness peek |
+| Warm query latency (`p50`, `15` iterations) | **~1.9 ms** | **~16.1 ms** | Identical targeted query returning `3` equal hits across both engines |
+| Warm query latency (`p95`, `15` iterations) | **~2.1 ms** | **~16.4 ms** | Warm OS cache on guest NTFS volume |
+| Multipage enumeration (`>= 2,250` hits post-`is_ready`) | **~778 ms** | **~22.3 ms** *(targeted `3`-hit first walk)* | Not an apples-to-apples result count: Everything column enumerates `>= 2,250` multipage hits after `is_ready`, whereas Native column measures first targeted `3`-hit walk |
+| `Everything.exe` open TCP / UDP sockets | **0 TCP / 0 UDP** | — | Sampled directly on the running `Everything.exe` guest PID (`app_data=0`, `service=0`) |
 
-### 2. Portable Runtime Footprint & Regression Suite Coverage
+### 2. Portable Runtime & Verification Summary
 
-| Metric | Measured Result |
-|---|---:|
-| Active GUI working set (Arabic UI + dual-pane archive browsing + preview pane) | **83.28 MB** |
-| Direct3D 11.1 hardware device initialization | **~443 ms** (`exit_code = 0` on graceful `WM_CLOSE`) |
-| External MSVC Redistributable DLLs required | **0** (statically linked CRT; OS `System32` DLLs only) |
-| Host `%APPDATA%\rustyfiles` writes in Portable Mode | **0 bytes** (100% confined to `<portable_root>\data\`) |
-| Isolated Windows Sandbox automated regression suites | **25 / 25 suites PASS** (`1,075` tests passed, `0` failed) |
-
-> **Benchmark & Scope Disclosure**: Benchmark latencies vary with SSD queue depth, Windows Defender real-time scanning state, NTFS MFT size, and cold vs. warm OS file caches. Automated runtime QA was executed inside an offline Windows 11 Sandbox (`1520 × 823`, NTFS); Velopack installer/reboot `ShellGuard` flows, physical `FAT32`/`exFAT` removable media, laptop battery draw, and Standard-User-to-Elevated-Everything UIPI remain bounded outside disposable Sandbox runs (see [SECURITY.md](SECURITY.md) Section 4).
+- **GUI Working Set at Active Sandbox Session**: **~83–85 MB** (Direct3D 11.1 hardware device initialization `~440 ms`, graceful `WM_CLOSE` `exit_code = 0`, `0` external MSVC Redistributable DLLs required).
+- **Multi-Launch Portable `AppData` & `LocalAppData` Privacy Verification**: Verified across **first launch** (empty `data\`, no pre-seeded `settings.toml`) and **subsequent launch** against populated synthetic `AppData\Roaming` (`rustyfiles`, `RustyFilesCE`), synthetic `AppData\Local` (`rustyfiles`, `rustyfiles-addons`, `RustyFilesCE\dialog`, browser bookmarks), and adjacent sibling `.portable` canary directories — confirming **`0` unintended reads, `0` canary imports into `data\`, and `0` writes/mutations** in `AppData` or `LocalAppData`.
+- **Automated Sandbox Regression Suites**: **25 / 25 selected suites PASS** (`1,076+` passing tests, `0` failures; `11` non-Everything upstream tests requiring external internet, 4 GiB fixtures, external `WinRAR`, or interactive Windows Shell Recycle Bin dialogs remain `#[ignore]`).
+- **Bounded Portable Beta Scope**: Physical multi-volume/removable `FAT32`/`exFAT` transfers, interactive Shell Recycle Bin restore round-trips, physical `3840 × 2160` 4K panel/battery profiling, Standard-User-to-Elevated-Everything UIPI, and full-machine Velopack installer/reboot `ShellGuard` lifecycles remain outside disposable single-volume Sandbox runs (see [SECURITY.md](SECURITY.md) Section 4).
 
 ---
 
 ## Portable Edition Quick-Start & SHA-256 Verification Guide
 
-No installation, registry modification, or Administrator privileges are required to run the Portable Edition:
-
 ```text
 RustyFiles-CE-v1.3.0-Portable/
-├── .portable                       # Enables strict Portable Mode isolation
+├── .portable                       # Enables strict zero-import Portable Mode isolation
 ├── Launch_RustyFiles_Portable.cmd  # Convenience launcher
 ├── data/                           # Empty on release; holds portable settings, logs & .jrn journals
 ├── current/
 │   ├── rustyfiles.exe              # Main application
-│   ├── directlook.exe              # Spacebar QuickLook-style preview helper
+│   ├── directlook.exe              # Spacebar preview helper
 │   ├── rustyfiles_dialog.dll       # Optional Open/Save dialog COM DLL (off by default)
 │   ├── rustyfiles-elevated.exe     # Optional admin helper (off by default)
 │   ├── rustyfiles-launcher.exe     # Optional launcher helper
 │   └── rustyfiles-shellguard.exe   # Optional shell guard helper
-├── Build_Manifest.json
+├── docs/screenshots/               # Sanitized Sandbox screenshots referenced by README.md
+├── third_party_source/mpl-2.0/     # Exact Cargo.lock-verified MPL-2.0 .crate source archives (14 crates)
+├── Build_Manifest.json             # Exact Git commit SHA, Cargo.lock SHA-256 & compiler flags
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
 ├── LICENSE
+├── PRIVACY.md
 ├── README.md
 ├── SECURITY.md
-├── SHA256.txt
+├── SHA256.txt                      # SHA-256 digests for every file in the Portable bundle
 └── THIRD_PARTY_NOTICES.md
 ```
 
-### Step 1 — Verify the Archive & Executable SHA-256 Checksums
+### Step 1 — Verify SHA-256 Checksums Before First Launch
 
-Before extracting or launching any binary, verify the portable `.zip` digest against `RustyFiles-CE-v1.3.0-ce.1-win-x64-Portable.zip.sha256` and verify every extracted file against `SHA256.txt` using Windows PowerShell:
+Verify the downloaded `.zip` against `RustyFiles-CE-v1.3.0-ce.1-win-x64-Portable.zip.sha256`, and verify every extracted file (including all 6 binaries under `current\` and all 14 `MPL-2.0` `.crate` archives) against `SHA256.txt`:
 
 ```powershell
-# 1. Verify the downloaded Portable ZIP archive against its .zip.sha256 file
+# 1. Verify the downloaded Portable ZIP archive against its .zip.sha256 sidecar
 $expectedZip = (Get-Content .\RustyFiles-CE-v1.3.0-ce.1-win-x64-Portable.zip.sha256).Split(' ')[0].Trim()
 $actualZip   = (Get-FileHash .\RustyFiles-CE-v1.3.0-ce.1-win-x64-Portable.zip -Algorithm SHA256).Hash
 if ($actualZip -ieq $expectedZip) { "ZIP SHA-256 OK: $actualZip" } else { throw "ZIP HASH MISMATCH!" }
 
-# 2. Inside extracted RustyFiles-CE-v1.3.0-Portable\, verify all 15 package files against SHA256.txt
+# 2. Inside extracted RustyFiles-CE-v1.3.0-Portable\, verify every file listed in SHA256.txt
 Get-Content .\SHA256.txt | ForEach-Object {
     if ($_ -match '^([0-9a-fA-F]{64})\s+(.+)$') {
         $expected = $Matches[1]
@@ -159,36 +146,21 @@ Get-Content .\SHA256.txt | ForEach-Object {
 }
 ```
 
-#### Verified `v1.3.0-ce.1` Binary SHA-256 Digests
-
-> **Provenance Note**: The 6 release binaries below were compiled offline (`--release --locked --offline`) from verified source tree `c2cd78403de1c9493d24c95f95581fc9867fe561` (Stage 5B build commit `9fba870e`, embedded in `rustyfiles.exe --version`; identical bit-for-bit Git tree to rewritten commit `04eb9bdc`).
-
-| File (`current\`) | Size (Bytes) | Verified SHA-256 Digest |
-|---|---:|---|
-| `rustyfiles.exe` | `96,441,856` | `337f018e2c1c3c10a8a76fb46720d7ca2b5532b012b512c0c339d40a95b0f902` |
-| `directlook.exe` | `61,041,664` | `9339d759ebef277c06ab5ad05553eb5f9bf6206231801855497127f5f0520e76` |
-| `rustyfiles-launcher.exe` | `698,880` | `1d0dc937e4660483fb4f7ee35d532b576c95147923e3d6fa892c1b830f7035c9` |
-| `rustyfiles-elevated.exe` | `446,464` | `6e2e97d2eb26abc9c5ae92dc76b5fbe7d97076129004ce368c131f72f77afc57` |
-| `rustyfiles-shellguard.exe` | `541,696` | `344bc488bfd89f3ef59ad785bf090a7116d77275a353b1bb8874ce9d2ebee1f8` |
-| `rustyfiles_dialog.dll` | `508,416` | `670e3bca130942475b256474b1821919ce3621c623a751296eaba134bcaa1060` |
+Exact build provenance (`git_commit`, `source_git_tree`, `cargo_lock_sha256`, `rustc_version`, and `rustflags`) is recorded in `Build_Manifest.json`, matching `rustyfiles.exe --version` and the Sandbox-verified runtime digests.
 
 ### Step 2 — Launch in Strict Portable Mode
 
-1. Extract `RustyFiles-CE-v1.3.0-Portable` into its own dedicated directory (never run executables loose inside a shared `Downloads` folder).
-2. Double-click `Launch_RustyFiles_Portable.cmd` (or `current\rustyfiles.exe`).
-3. *(Optional)* To enable instant drive-wide Everything search, run an official [voidtools Everything](https://www.voidtools.com/) desktop or portable instance under the same standard Windows user account with **HTTP Server** and **ETP/FTP Server** disabled. With `Settings › Search › Search Engine` set to `Automatic`, RustyFiles CE connects locally over `WM_COPYDATA` and falls back automatically to Native Search for unindexed folders.
+1. Extract `RustyFiles-CE-v1.3.0-Portable` into its own dedicated directory (never run executables loose inside an untrusted `Downloads` folder).
+2. Run `Launch_RustyFiles_Portable.cmd` (or `current\rustyfiles.exe`).
+3. *(Optional)* To use local **Everything** acceleration, run an official [voidtools Everything](https://www.voidtools.com/) desktop or portable instance under the same standard Windows user account with **HTTP Server** and **ETP/FTP Server** disabled.
 
 ---
 
 ## Building From Source
 
-### Prerequisites
-
 - **OS**: Windows 10 / Windows 11 (`x86_64-pc-windows-msvc`)
 - **Rust Toolchain**: Stable Rust `1.94.0` or newer ([rustup.rs](https://rustup.rs))
-- **C++ Toolchain**: Visual Studio 2022 Build Tools with **Desktop development with C++** and Windows 11 SDK
-
-### Locked Reproducible-Dependency Build
+- **C++ Toolchain**: Visual Studio 2022 Build Tools (**Desktop development with C++** + Windows 11 SDK)
 
 ```powershell
 # Build all 6 release deliverables using exact audited Cargo.lock versions
@@ -198,21 +170,22 @@ cargo build --release --locked -p rf-app -p rf-elevate -p rf-launcher -p rf-shel
 cargo test -p rf-core -p rf-archive -p rf-convert -p rf-win -p rf-app --lib --no-run --locked
 ```
 
-> **Host Safety Warning**: Because file-manager integration tests exercise real filesystem, Recycle Bin, and HKCU Registry code paths, **always** run compiled test binaries inside an offline **Windows Sandbox** or disposable VM—never directly on a personal host profile.
+> **Host Safety Warning**: Always run compiled filesystem/Registry integration test binaries inside an offline **Windows Sandbox** or disposable VM—never on a personal host profile.
 
 ---
 
 ## Unsigned Binary & Security Disclaimers
 
-- **Unsigned Community Binaries**: Community release executables are **not** signed with a commercial Authenticode code-signing certificate. Windows SmartScreen or heuristic endpoint scanners may show an unknown-publisher warning on first launch. Never bypass Defender or SmartScreen blindly—always verify `SHA256.txt` against published release digests or compile directly from audited source with `--locked`.
-- **Unofficial Fork & Warranty Disclaimer**: Provided **"AS IS" without warranty of any kind** under the [MIT License](LICENSE). While high-risk copy/move/replace, deletion, archive, Registry rollback, and Everything IPC paths are covered by `25` automated Windows Sandbox suites (`1,075` passing tests), **no software is 100% free of bugs or vulnerabilities**. Always maintain independent backups of important data.
-- **Dedicated Directory Execution (DLL Loader Boundary)**: `rf_win::dll_guard::harden_process_checked()` locks runtime `LoadLibrary` resolution to `LOAD_LIBRARY_SEARCH_SYSTEM32` at the start of `main()` and pairs with `/DELAYLOAD` for non-essential OS DLLs. Because Windows resolves core boot imports (`kernel32.dll` / `ntdll.dll`) prior to `main()`, always keep `rustyfiles.exe` inside its dedicated `current\` folder.
+- **Unsigned Portable Beta Executables**: Community builds carry **no commercial Authenticode signature**. Windows SmartScreen or heuristic scanners may display an unknown-publisher prompt. Never disable Defender or SmartScreen blindly—verify `SHA256.txt` or compile directly from audited `--locked` source.
+- **No Warranty ("AS IS")**: Distributed under the [MIT License](LICENSE) without warranty of any kind. **No software is 100% free of bugs or vulnerabilities**; maintain independent backups of critical files.
+- **Dedicated Directory Execution**: Because Windows resolves core boot DLLs (`kernel32.dll` / `ntdll.dll`) prior to `main()`, always run `rustyfiles.exe` from its dedicated `current\` folder.
 
 ---
 
-## Credits, Attribution & License
+## Credits, MPL-2.0 Source Availability & License
 
-- **Upstream Project & Original Author**: [**gelenmedya/rustyfiles**](https://github.com/gelenmedya/rustyfiles) — Copyright (c) 2026 **Özer Güzel ([gelenmedya](https://github.com/gelenmedya))**, licensed under the [MIT License](LICENSE). Full credit to the upstream author and contributors for the RustyFiles architecture, Direct3D 11 GPUI foundation, DirectLook previewer, archive/conversion crates, and multilingual localization system.
-- **Community Fork Governance & Security Policy**: See [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Third-Party Open-Source Notices**: Complete versioned attributions and verbatim license texts for all `675` shipped external Rust crates (`397` unique verbatim license notices) from locked `Cargo.lock` (`sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`) are included in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **voidtools Everything**: Everything is an independent product by **David Carpenter** ([voidtools.com](https://www.voidtools.com/)). RustyFiles Community Enhanced interoperates with a user-installed Everything instance exclusively via documented local `WM_COPYDATA` IPC messages and bundles **zero** Everything executables, DLLs, SDK files, or databases.
+- **Upstream Project & Original Author**: [**gelenmedya/rustyfiles**](https://github.com/gelenmedya/rustyfiles) — Copyright (c) 2026 **Özer Güzel ([gelenmedya](https://github.com/gelenmedya))**, licensed under the [MIT License](LICENSE).
+- **Governance & Privacy Docs**: See [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Third-Party Notices (`675` Shipped Crates)**: Full versioned attributions and `397` verbatim license texts from locked `Cargo.lock` (`sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`) are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **MPL-2.0 Section 3.2 Corresponding Source Availability (`14` Unmodified Crates)**: This executable distribution includes unmodified compiled code from `option-ext@0.2.0` and `13` `symphonia*@0.5.5` crates licensed under `MPL-2.0` (`0` locally modified covered files). Pursuant to **MPL-2.0 Section 3.2**, the exact corresponding `.crate` Source Code Form archives (verified byte-for-byte against `Cargo.lock` SHA-256 checksums) are **bundled directly inside the Portable `.zip` under `third_party_source/mpl-2.0/`** and are also listed with canonical crates.io and upstream repository URLs in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (`## MPL-2.0 Section 3.2 Source Code Availability`).
+- **voidtools Everything**: Independent software by **David Carpenter** ([voidtools.com](https://www.voidtools.com/)). Zero Everything binaries, DLLs, SDK files, or databases are distributed with this project.
