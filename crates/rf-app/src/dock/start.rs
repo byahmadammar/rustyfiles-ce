@@ -997,7 +997,14 @@ impl StartView {
         if !self.live() {
             return;
         }
-        quick_search::remember(&Item { target: Target::App { id: app.id.clone(), name: app.name.clone() }, title: app.name.clone(), detail: String::new(), section: Section::Apps, score: 0 });
+        quick_search::remember(&Item {
+            target: Target::App { id: app.id.clone(), name: app.name.clone() },
+            title: app.name.clone(),
+            detail: String::new(),
+            section: Section::Apps,
+            score: 0,
+            origin: rf_win::everything::SearchHitOrigin::Native,
+        });
         self.run_then_close(crate::shellless::start_failure_text, move || startapps::launch(&app), cx);
     }
 
@@ -1193,13 +1200,24 @@ impl StartView {
                         self.activate_app(AppEntry { id: id.clone(), name: name.clone() }, how, cx);
                         return;
                     }
-                    (Target::Path { path, .. }, How::ShowInFolder) => self.show_app_location(path.clone(), cx),
+                    (Target::Path { path, .. }, How::ShowInFolder) => {
+                        if quick_search::authorize_quick_search_path(item.origin, path).is_err() {
+                            return;
+                        }
+                        self.show_app_location(path.clone(), cx);
+                    }
                     (Target::Path { path, dir: true }, How::Open) => {
+                        if quick_search::authorize_quick_search_path(item.origin, path).is_err() {
+                            return;
+                        }
                         Self::let_it_come_forward();
                         super::actions::run_rustyfiles(vec![path.display().to_string()]);
                         self.finish(cx);
                     }
                     (Target::Path { path, dir: false }, How::Open) => {
+                        if quick_search::authorize_quick_search_path(item.origin, path).is_err() {
+                            return;
+                        }
                         Self::open_in_shell(path.clone());
                         self.finish(cx);
                     }

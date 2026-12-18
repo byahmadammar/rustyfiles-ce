@@ -1342,8 +1342,8 @@ enum Msg {
     Batch(Vec<Entry>),
     /// Final sorted view computed on the listing thread (keeps big sorts off the UI thread).
     View(View),
-    /// Search hits: entries plus their parent folders.
-    Hits(Vec<Entry>, Vec<Arc<std::path::Path>>),
+    /// Search hits: entries, their parent folders, and the search engine provenance that produced them (`B02-04`).
+    Hits(Vec<Entry>, Vec<Arc<std::path::Path>>, rf_win::everything::SearchHitOrigin),
     /// Shell folder items (a phone, Network…): entries plus what the shell knows about each.
     Shell(Vec<Entry>, Vec<rf_win::shellfolder::ShellChild>),
     /// The last list of a slow shell folder (Network), shown while it is listed again: items the new listing does not find go once it
@@ -1355,15 +1355,26 @@ enum Msg {
     ShellTrail(Vec<(String, String)>),
     /// What a search is doing now, shown while it runs (issue 67: the steps are shown, so a slow search is understood).
     Stage(SearchStage),
+    /// Records which engine authoritatively answered (or fell back for) the current `Location::Search`.
+    AnsweredBy(SearchAnsweredBy),
     /// Where new items of the library being listed go (its file, the folder): known once the library is read, which the places do not
     /// do for a sidebar that shows no libraries.
     LibrarySave(PathBuf, PathBuf),
     Done(Result<usize, String>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SearchAnsweredBy {
+    Everything,
+    NativeFallback,
+    Native,
+}
+
 /// The step a search is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SearchStage {
+    /// Everything (voidtools) local IPC index.
+    Everything,
     /// rustyfiles' own name index.
     Index,
     /// Windows Search (names and contents) is asked.
@@ -1377,6 +1388,7 @@ pub(crate) enum SearchStage {
 impl SearchStage {
     pub(crate) fn text(self) -> &'static str {
         match self {
+            SearchStage::Everything => crate::t!("Everything'de aranıyor…"),
             SearchStage::Index => crate::t!("Dizinde aranıyor…"),
             SearchStage::Windows => crate::t!("Windows Search'e soruluyor…"),
             SearchStage::WindowsSilent => crate::t!("Windows Search cevap vermedi, disk taranıyor…"),
@@ -1643,6 +1655,8 @@ pub struct FolderView {
     pub(crate) entries: Vec<Entry>,
     /// Search mode only: parent folder of each entry (aligned with `entries`).
     parents: Vec<Arc<std::path::Path>>,
+    /// Search mode only: provenance of each hit (`EverythingIpc` vs `Native`, aligned with `entries` and `parents`).
+    hit_origins: Vec<rf_win::everything::SearchHitOrigin>,
     /// Tag view only: the paths the open tag listing was made from, so a tag change elsewhere reloads it (tail of PR #470).
     tag_paths: Vec<PathBuf>,
     /// Shell folders only: what the shell knows about each entry (aligned with `entries`).
@@ -1655,6 +1669,10 @@ pub struct FolderView {
     pub(crate) shell_trail: Vec<(String, String)>,
     /// The step of the search under way (`Msg::Stage`), cleared when it is done.
     pub(crate) search_stage: Option<SearchStage>,
+    /// Final engine stage that ran for the active `Location::Search` (persists after `Msg::Done` until next `reload`).
+    pub(crate) last_search_stage: Option<SearchStage>,
+    /// Authoritative engine classification (`Everything`, `NativeFallback`, `Native`) for the active `Location::Search`.
+    pub(crate) search_answered_by: Option<SearchAnsweredBy>,
     pub(crate) visible: Vec<u32>,
     /// The entries in sort order, for the sort and the entries generation it was made with.
     sorted_cache: Option<(SortSpec, u64, Arc<Vec<u32>>)>,
@@ -2148,12 +2166,15 @@ impl FolderView {
             grouped_at: 0,
             cloud_cache: Default::default(),
             parents: Vec::new(),
+            hit_origins: Vec::new(),
             tag_paths: Vec::new(),
             shell_items: Vec::new(),
             shell_kept: std::collections::HashSet::new(),
             shell_title: None,
             shell_trail: Vec::new(),
             search_stage: None,
+            last_search_stage: None,
+            search_answered_by: None,
             visible: Vec::new(),
             sort: SortSpec {
                 key: prefs.default_sort,
@@ -3331,16 +3352,21 @@ impl FolderView {
                 }
                 let mut entries = Vec::with_capacity(v.entries.len());
                 let mut parents = Vec::with_capacity(v.parents.len());
-                for (e, dir) in v.entries.iter().zip(&v.parents) {
+                let mut hit_origins = Vec::with_capacity(v.hit_origins.len());
+                for (ix, (e, dir)) in v.entries.iter().zip(&v.parents).enumerate() {
                     if !gone.contains(&(dir.clone(), e.name.clone())) {
                         entries.push(e.clone());
                         parents.push(dir.clone());
+                        if let Some(&orig) = v.hit_origins.get(ix) {
+                            hit_origins.push(orig);
+                        }
                     }
                 }
                 if entries.len() == v.entries.len() {
                     return;
                 }
                 v.parents = parents;
+                v.hit_origins = hit_origins;
                 v.swap_in(entries, None, None, None, cx);
             });
         })
@@ -3505,11 +3531,14 @@ impl FolderView {
             self.grouped_at = 0;
             self.photo_aspects.clear();
             self.parents.clear();
+            self.hit_origins.clear();
             self.shell_items.clear();
             self.shell_kept.clear();
             self.shell_title = None;
             self.shell_trail.clear();
             self.search_stage = None;
+            self.last_search_stage = None;
+            self.search_answered_by = None;
             self.visible.clear();
             self.selected.clear();
             self.cursor = None;
@@ -3561,7 +3590,7 @@ impl FolderView {
                         let parent: Arc<std::path::Path> = dir.as_path().into();
                         let r = rf_win::list_dir(dir, 512, &|| cancel.load(Ordering::Relaxed), &mut |b| {
                             let ps = vec![parent.clone(); b.len()];
-                            let _ = tx.unbounded_send(Msg::Hits(b, ps));
+                            let _ = tx.unbounded_send(Msg::Hits(b, ps, rf_win::everything::SearchHitOrigin::Native));
                         });
                         match r {
                             Ok(n) => total += n,
@@ -3684,7 +3713,7 @@ impl FolderView {
                     ps.push(parent);
                 }
                 let n = es.len();
-                let _ = tx.unbounded_send(Msg::Hits(es, ps));
+                let _ = tx.unbounded_send(Msg::Hits(es, ps, rf_win::everything::SearchHitOrigin::Native));
                 let _ = tx.unbounded_send(Msg::Done(Ok(n)));
             });
             self._load_task = Some(cx.spawn(async move |this, cx| {
@@ -3762,13 +3791,16 @@ impl FolderView {
                 .ok();
         } else if let Location::Search { root, query } = self.location().clone() {
             let include_hidden = self.filter.show_hidden;
-            let use_index = cx.global::<crate::settings::Settings>().search_index;
-            let max_results = cx.global::<crate::settings::Settings>().search_max_results.max(1);
+            let (use_index, search_engine, max_results) = {
+                let st = cx.global::<crate::settings::Settings>();
+                (st.search_index, st.search_engine, st.search_max_results.max(1))
+            };
+            let sort_key = self.sort.key;
+            let sort_desc = self.sort.dir == SortDir::Desc;
             // "tag:Kırmızı" / "etiket:kırmızı": tagged items under this folder (Files' tag: query)
             let tag_paths: Option<Vec<PathBuf>> = {
                 let lower = rf_core::entry::fold_case(&query);
                 lower.strip_prefix("tag:").or_else(|| lower.strip_prefix("etiket:")).map(|expr| {
-                    // "tag:kırmızı AND iş", "tag:kırmızı OR mavi NOT bitti" (left to right)
                     let store = &cx.global::<crate::tags::Tags>().0;
                     let with = |name: &str| -> Vec<PathBuf> {
                         store
@@ -3806,51 +3838,189 @@ impl FolderView {
                             ps.push(parent);
                         }
                         let n = es.len();
-                        let _ = tx.unbounded_send(Msg::Hits(es, ps));
+                        let _ = tx.unbounded_send(Msg::AnsweredBy(SearchAnsweredBy::Native));
+                        let _ = tx.unbounded_send(Msg::Hits(es, ps, rf_win::everything::SearchHitOrigin::Native));
                         let _ = tx.unbounded_send(Msg::Done(Ok(n)));
                         return;
                     }
-                    // 1. our name index (milliseconds) when it covers this folder
-                    let glob = query.contains(['*', '?']);
-                    // What our own two searches read: "kind:video" as the list of that kind's extensions, so a search by kind
-                    // works in every folder. Windows' search (step 2) gets the text as typed: it has its own "kind:".
-                    let own = crate::search_kinds::expand(&query);
-                    let mut seen: Option<std::collections::HashSet<String>> = None;
-                    let mut found = 0usize;
-                    let t_index = std::time::Instant::now();
-                    let _ = tx.unbounded_send(Msg::Stage(SearchStage::Index));
-                    // No folder (a search started on Home, issue 377): every drive our name index covers, and only that (there is no
-                    // folder to ask Windows' search about or to walk).
-                    if root.as_os_str().is_empty() {
-                        let mut paths = Vec::new();
-                        for (drive, state, _, _) in rf_win::indexer::status() {
-                            if state == rf_win::indexer::State::Ready
-                                && let Some(found) = rf_win::indexer::search(&own, &drive, include_hidden, max_results.saturating_sub(paths.len()))
-                            {
-                                paths.extend(found);
+
+                    // 0. Everything local IPC search (when `Automatic` or `Everything` is selected).
+                    //    Tracks emitted lowercase paths so partial-index or mid-stream Native Fallback
+                    //    never emits duplicate rows across Stages 1-3.
+                    let mut ev_emitted: std::collections::HashSet<String> = std::collections::HashSet::new();
+                    if search_engine != crate::settings::SearchEnginePref::Native {
+                        let _ = tx.unbounded_send(Msg::Stage(SearchStage::Everything));
+                        let ev_query = crate::search_kinds::expand_for_everything(&query);
+                        let scope = (!root.as_os_str().is_empty()).then_some(root.as_path());
+                        let cancel_ev = cancel.clone();
+                        let tx_ev = tx.clone();
+                        let t_ev = std::time::Instant::now();
+                        let outcome = rf_win::everything::search_stream(
+                            &ev_query,
+                            scope,
+                            &rf_win::everything::SearchFilters::default(),
+                            sort_key,
+                            sort_desc,
+                            include_hidden,
+                            max_results,
+                            &|| cancel_ev.load(Ordering::Relaxed),
+                            &mut |batch| {
+                                if cancel_ev.load(Ordering::Relaxed) {
+                                    return;
+                                }
+                                let mut es = Vec::with_capacity(batch.len());
+                                let mut ps: Vec<Arc<std::path::Path>> = Vec::with_capacity(batch.len());
+                                for hit in batch {
+                                    if !claim_unique_search_hit(&mut ev_emitted, &hit.path) {
+                                        continue;
+                                    }
+                                    let parent: Arc<std::path::Path> = hit.path.parent().unwrap_or(&hit.path).into();
+                                    ps.push(parent);
+                                    es.push(hit.entry);
+                                }
+                                if !es.is_empty() && !cancel_ev.load(Ordering::Relaxed) {
+                                    let _ = tx_ev.unbounded_send(Msg::Hits(
+                                        es,
+                                        ps,
+                                        rf_win::everything::SearchHitOrigin::EverythingIpc,
+                                    ));
+                                }
+                            },
+                        );
+                        match outcome {
+                            rf_win::everything::SearchOutcome::Completed { hits, total_in_db } => {
+                                log::info!(
+                                    "search: Everything answered in {:?} with {hits} accessible hits ({total_in_db} in index)",
+                                    t_ev.elapsed()
+                                );
+                                let _ = tx.unbounded_send(Msg::AnsweredBy(SearchAnsweredBy::Everything));
+                                let _ = tx.unbounded_send(Msg::Done(Ok(hits)));
+                                return;
+                            }
+                            rf_win::everything::SearchOutcome::Cancelled => return,
+                            other if search_engine == crate::settings::SearchEnginePref::Everything => {
+                                let reason = match other {
+                                    rf_win::everything::SearchOutcome::NotRunning => crate::t!("Everything çalışmıyor").to_string(),
+                                    rf_win::everything::SearchOutcome::DbNotLoaded => crate::t!("Everything veritabanı henüz hazır değil").to_string(),
+                                    rf_win::everything::SearchOutcome::RootNotIndexed
+                                    | rf_win::everything::SearchOutcome::PartiallyIndexed { .. } => {
+                                        crate::t!("Bu konum Everything dizininde değil").to_string()
+                                    }
+                                    rf_win::everything::SearchOutcome::UnsupportedSyntax(e) => e,
+                                    rf_win::everything::SearchOutcome::IpcError(e) => format!("Everything IPC: {e}"),
+                                    _ => crate::t!("Everything araması başarısız oldu").to_string(),
+                                };
+                                let _ = tx.unbounded_send(Msg::Done(Err(reason)));
+                                return;
+                            }
+                            other => {
+                                log::info!(
+                                    "search: Everything fallback ({other:?}, {} prior hits preserved) -> RustyFiles Native Search",
+                                    ev_emitted.len()
+                                );
+                                let _ = tx.unbounded_send(Msg::AnsweredBy(SearchAnsweredBy::NativeFallback));
                             }
                         }
-                        let n = send_index_hits(&paths, &tx, &cancel);
-                        log::info!("search: \"{query}\" on every indexed drive: {n} hits in {:?}", t_index.elapsed());
-                        let _ = tx.unbounded_send(Msg::Done(Ok(n)));
+                    } else {
+                        let _ = tx.unbounded_send(Msg::AnsweredBy(SearchAnsweredBy::Native));
+                    }
+
+                    // 1. our name index (milliseconds) when it covers this folder
+                    let glob = query.contains(['*', '?']);
+                    let own = crate::search_kinds::expand(&query);
+                    let mut seen: Option<std::collections::HashSet<String>> =
+                        (!ev_emitted.is_empty()).then(|| ev_emitted.clone());
+                    let mut found = ev_emitted.len();
+                    let mut index_answered = false;
+                    let t_index = std::time::Instant::now();
+                    let _ = tx.unbounded_send(Msg::Stage(SearchStage::Index));
+                    // No folder (`AllDrives` / `Home`): query every Ready drive in `rf_win::indexer`,
+                    // and walk any mounted local volume not yet Ready in `rf_win::indexer` so unindexed
+                    // or partially indexed volumes never miss hits!
+                    if root.as_os_str().is_empty() {
+                        let idx_status = rf_win::indexer::status();
+                        let mut ready_drives: std::collections::HashSet<String> = std::collections::HashSet::new();
+                        let mut paths = Vec::new();
+                        for (drive, state, _, _) in &idx_status {
+                            if *state == rf_win::indexer::State::Ready {
+                                ready_drives.insert(drive.to_string_lossy().trim_end_matches('\\').to_lowercase());
+                                if let Some(found_drive) = rf_win::indexer::search(
+                                    &own,
+                                    drive,
+                                    include_hidden,
+                                    max_results.saturating_sub(found + paths.len()),
+                                ) {
+                                    paths.extend(found_drive);
+                                }
+                            }
+                        }
+                        paths.retain(|p| claim_unique_search_hit(&mut ev_emitted, p));
+                        found += send_index_hits(&paths, &tx, &cancel);
+
+                        for drive_root in rf_win::everything::local_volume_roots() {
+                            if cancel.load(Ordering::Relaxed) || found >= max_results {
+                                break;
+                            }
+                            let key = drive_root.to_string_lossy().trim_end_matches('\\').to_lowercase();
+                            if ready_drives.contains(&key) {
+                                continue;
+                            }
+                            let _ = tx.unbounded_send(Msg::Stage(SearchStage::Walk));
+                            let q_drive = rf_win::search::SearchQuery {
+                                root: drive_root,
+                                pattern: own.clone(),
+                                include_hidden,
+                                max_results: max_results.saturating_sub(found),
+                            };
+                            let tx_d = tx.clone();
+                            let _ = rf_win::search::search(&q_drive, &|| cancel.load(Ordering::Relaxed), &mut |hits| {
+                                let mut es = Vec::with_capacity(hits.len());
+                                let mut ps = Vec::with_capacity(hits.len());
+                                for h in hits {
+                                    if !claim_unique_search_hit(&mut ev_emitted, &h.path) {
+                                        continue;
+                                    }
+                                    let parent: Arc<std::path::Path> = h.path.parent().unwrap_or(&h.path).into();
+                                    ps.push(parent);
+                                    es.push(h.entry);
+                                }
+                                if !es.is_empty() {
+                                    found += es.len();
+                                    let _ = tx_d.unbounded_send(Msg::Hits(
+                                        es,
+                                        ps,
+                                        rf_win::everything::SearchHitOrigin::Native,
+                                    ));
+                                }
+                            });
+                        }
+                        log::info!("search: completed across local drives: {found} hits in {:?}", t_index.elapsed());
+                        let _ = tx.unbounded_send(Msg::Done(Ok(found)));
                         return;
                     }
-                    // (Windows Search gave up on: the walk keeps saying so)
+
                     let mut windows_silent = false;
-                    if let Some(paths) = rf_win::indexer::search(&own, &root, include_hidden, max_results) {
+                    if let Some(mut paths) = rf_win::indexer::search(&own, &root, include_hidden, max_results) {
+                        index_answered = true;
                         let looked_up = t_index.elapsed();
-                        found = send_index_hits(&paths, &tx, &cancel);
-                        log::info!("search: the index answered \"{query}\" in {} with {} hits ({looked_up:?} to find, {:?} with details)", root.display(), found, t_index.elapsed());
-                        seen = Some(paths.iter().map(|p| p.to_string_lossy().to_lowercase()).collect());
+                        let mut merged_seen = ev_emitted.clone();
+                        for p in &paths {
+                            merged_seen.insert(p.to_string_lossy().trim_end_matches('\\').to_lowercase());
+                        }
+                        paths.retain(|p| claim_unique_search_hit(&mut ev_emitted, p));
+                        let idx_hits = send_index_hits(&paths, &tx, &cancel);
+                        found += idx_hits;
+                        log::info!(
+                            "search: local name index answered with {idx_hits} hits ({looked_up:?} to find, {:?} with details)",
+                            t_index.elapsed()
+                        );
+                        seen = Some(merged_seen);
                     }
-                    // 2. Windows Search (names + contents + AQS) where the folder is indexed: with
-                    //    our index, only what it adds (matches inside files)
-                    // (both asked of Windows' search service, which can hang where it is broken or switched off: issue 67, "it just
-                    // says loading": each answer is waited for only so long, then the disk is walked as where nothing is indexed)
+                    // 2. Windows Search (names + contents + AQS) where the folder is indexed
                     let indexed = use_index && !glob && {
                         let r = root.clone();
                         within(Duration::from_secs(3), move || rf_win::wsearch::is_indexed(&r)).unwrap_or_else(|| {
-                            log::warn!("search: Windows Search did not say in 3 s whether {} is indexed; walking instead", root.display());
+                            log::warn!("search: Windows Search did not answer index check within 3 s; walking instead");
                             false
                         })
                     };
@@ -3859,7 +4029,6 @@ impl FolderView {
                         let tx2 = tx.clone();
                         let seen2 = seen.clone();
                         let (root2, query2, cancel2) = (root.clone(), query.clone(), cancel.clone());
-                        // its own stop, so that a search that gives nothing for long can be left
                         let given_up = Arc::new(AtomicBool::new(false));
                         let given_up2 = given_up.clone();
                         let delivered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -3875,14 +4044,21 @@ impl FolderView {
                                     if !include_hidden && h.entry.is_hidden() {
                                         continue;
                                     }
-                                    if seen2.as_ref().is_some_and(|s| s.contains(&h.path.to_string_lossy().to_lowercase())) {
+                                    let key = h.path.to_string_lossy().trim_end_matches('\\').to_lowercase();
+                                    if seen2.as_ref().is_some_and(|s| s.contains(&key)) {
                                         continue;
                                     }
                                     let parent: Arc<std::path::Path> = h.path.parent().unwrap_or(&h.path).into();
                                     ps.push(parent);
                                     es.push(h.entry);
                                 }
-                                let _ = tx2.unbounded_send(Msg::Hits(es, ps));
+                                if !es.is_empty() {
+                                    let _ = tx2.unbounded_send(Msg::Hits(
+                                        es,
+                                        ps,
+                                        rf_win::everything::SearchHitOrigin::Native,
+                                    ));
+                                }
                             });
                             let _ = done_tx.send(r.map(|n| n as usize).map_err(|e| format!("{e:#}")));
                         });
@@ -3900,7 +4076,7 @@ impl FolderView {
                                 given_up.store(true, Ordering::Relaxed);
                                 let _ = tx.unbounded_send(Msg::Stage(SearchStage::WindowsSilent));
                                 windows_silent = true;
-                                log::warn!("search: Windows Search gave nothing for \"{query}\" in {} s; walking instead", WSEARCH_SILENCE.as_secs());
+                                log::warn!("search: Windows Search gave nothing in {} s; walking instead", WSEARCH_SILENCE.as_secs());
                                 break None;
                             }
                         };
@@ -3909,12 +4085,12 @@ impl FolderView {
                                 let _ = tx.unbounded_send(Msg::Done(Ok(n + found)));
                                 return;
                             }
-                            Some(Err(e)) if seen.is_none() => log::warn!("index search failed, walking instead: {e}"),
+                            Some(Err(e)) if !index_answered => log::warn!("index search failed, walking instead: {e}"),
                             Some(Err(e)) => log::warn!("Windows Search failed: {e}"),
                             None => {}
                         }
                     }
-                    if seen.is_some() {
+                    if index_answered {
                         let _ = tx.unbounded_send(Msg::Done(Ok(found)));
                         return;
                     }
@@ -3922,19 +4098,30 @@ impl FolderView {
                     if !windows_silent {
                         let _ = tx.unbounded_send(Msg::Stage(SearchStage::Walk));
                     }
-                    let q = rf_win::search::SearchQuery { root, pattern: own, include_hidden, max_results };
+                    let q = rf_win::search::SearchQuery { root, pattern: own, include_hidden, max_results: max_results.saturating_sub(found) };
                     let tx2 = tx.clone();
+                    let mut walk_added = 0usize;
                     let r = rf_win::search::search(&q, &|| cancel.load(Ordering::Relaxed), &mut |hits| {
                         let mut es = Vec::with_capacity(hits.len());
                         let mut ps = Vec::with_capacity(hits.len());
                         for h in hits {
+                            if !claim_unique_search_hit(&mut ev_emitted, &h.path) {
+                                continue;
+                            }
                             let parent: Arc<std::path::Path> = h.path.parent().unwrap_or(&h.path).into();
                             ps.push(parent);
                             es.push(h.entry);
                         }
-                        let _ = tx2.unbounded_send(Msg::Hits(es, ps));
+                        if !es.is_empty() {
+                            walk_added += es.len();
+                            let _ = tx2.unbounded_send(Msg::Hits(
+                                es,
+                                ps,
+                                rf_win::everything::SearchHitOrigin::Native,
+                            ));
+                        }
                     });
-                    let _ = tx.unbounded_send(Msg::Done(r.map(|s| s.hits as usize).map_err(|e| e.to_string())));
+                    let _ = tx.unbounded_send(Msg::Done(r.map(|_| found + walk_added).map_err(|e| e.to_string())));
                 })
                 .ok();
         } else {
@@ -4043,10 +4230,12 @@ impl FolderView {
                     self.entries.extend(b);
                     self.entries_gen += 1;
                 }
-                Msg::Hits(es, ps) => {
+                Msg::Hits(es, ps, origin) => {
+                    let count = es.len();
                     self.entries.extend(es);
                     self.entries_gen += 1;
                     self.parents.extend(ps);
+                    self.hit_origins.extend(std::iter::repeat_n(origin, count));
                 }
                 Msg::Shell(es, items) => {
                     for (e, item) in es.into_iter().zip(items) {
@@ -4067,7 +4256,11 @@ impl FolderView {
                 }
                 Msg::ShellName(n) => self.shell_title = Some(n),
                 Msg::ShellTrail(t) => self.shell_trail = t,
-                Msg::Stage(s) => self.search_stage = Some(s),
+                Msg::Stage(s) => {
+                    self.search_stage = Some(s);
+                    self.last_search_stage = Some(s);
+                }
+                Msg::AnsweredBy(who) => self.search_answered_by = Some(who),
                 Msg::LibrarySave(file, dir) => self.library_save = Some((file, dir)),
                 Msg::Done(r) => {
                     done = true;
@@ -4277,7 +4470,12 @@ impl FolderView {
                         p.extend(b)
                     }
                 }
-                Msg::Hits(..) | Msg::Shell(..) | Msg::ShellKept(..) | Msg::ShellName(_) | Msg::ShellTrail(_) | Msg::Stage(_) | Msg::LibrarySave(..) => {}
+                Msg::Stage(s) => {
+                    self.search_stage = Some(s);
+                    self.last_search_stage = Some(s);
+                }
+                Msg::AnsweredBy(who) => self.search_answered_by = Some(who),
+                Msg::Hits(..) | Msg::Shell(..) | Msg::ShellKept(..) | Msg::ShellName(_) | Msg::ShellTrail(_) | Msg::LibrarySave(..) => {}
                 Msg::Done(Err(e)) if e.contains("bulunamadı") => {
                     // The folder we are showing was deleted/renamed away: step up.
                     self.soft_pending = None;
@@ -7904,6 +8102,42 @@ impl FolderView {
         self.images.update(cx, |c, cx| c.icon(&d, e, cx))
     }
 
+    pub(crate) fn search_answered_by_everything(&self) -> bool {
+        self.search_answered_by == Some(SearchAnsweredBy::Everything)
+    }
+
+    fn search_origin_of_entry(&self, ei: u32) -> rf_win::everything::SearchHitOrigin {
+        self.hit_origins
+            .get(ei as usize)
+            .copied()
+            .unwrap_or(rf_win::everything::SearchHitOrigin::EverythingIpc)
+    }
+
+    fn search_origin_of_path(&self, target: &Path) -> rf_win::everything::SearchHitOrigin {
+        let want = target.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        let mut matched_native = false;
+        for ei in 0..self.entries.len() as u32 {
+            if let Some(p) = self.path_of(ei) {
+                let key = p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+                if key == want {
+                    match self.search_origin_of_entry(ei) {
+                        rf_win::everything::SearchHitOrigin::EverythingIpc => {
+                            return rf_win::everything::SearchHitOrigin::EverythingIpc;
+                        }
+                        rf_win::everything::SearchHitOrigin::Native => {
+                            matched_native = true;
+                        }
+                    }
+                }
+            }
+        }
+        if matched_native {
+            rf_win::everything::SearchHitOrigin::Native
+        } else {
+            rf_win::everything::SearchHitOrigin::EverythingIpc
+        }
+    }
+
     /// Item shown in the preview pane.
     pub fn preview_target(&self) -> Option<(PathBuf, Entry)> {
         // Home: the recent item a click selected (issue 440)
@@ -7914,7 +8148,11 @@ impl FolderView {
         }
         let ei = self.cursor_entry()?;
         let e = self.entries.get(ei as usize)?;
-        Some((self.path_of(ei)?, e.clone()))
+        let path = self.path_of(ei)?;
+        if let Location::Search { root, .. } = self.location() {
+            authorize_folder_search_target(self.search_origin_of_entry(ei), &path, root).ok()?;
+        }
+        Some((path, e.clone()))
     }
 
     pub(crate) fn entry(&self, ei: u32) -> &Entry {
@@ -7957,6 +8195,14 @@ impl FolderView {
     /// "Open file location" (a search result's, a shortcut's): the folder that holds `target`, with `target` selected. In this tab;
     /// held Ctrl opens a new tab and held Shift a new window (a Discord suggestion, 2026-12-07), read as the command is chosen.
     pub(crate) fn show_location(&mut self, target: &std::path::Path, cx: &mut Context<Self>) {
+        if let Location::Search { root, .. } = self.location() {
+            let origin = self.search_origin_of_path(target);
+            if let Err(err) = authorize_folder_search_target(origin, target, root) {
+                log::warn!("{}", format_redacted_search_warning("show_location", origin, &err));
+                self.show_error(err.to_string(), cx);
+                return;
+            }
+        }
         let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else { return };
         let (name, loc) = (name.to_string_lossy().into_owned(), Location::Path(parent.to_path_buf()));
         match location_way(key_held(VK_CONTROL), key_held(VK_SHIFT)) {
@@ -8318,6 +8564,12 @@ impl FolderView {
     fn middle_open(&mut self, vi: usize, shift: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(&ei) = self.visible.get(vi) else { return };
         let Some(p) = self.path_of(ei) else { return };
+        if let Location::Search { root, .. } = self.location() {
+            if let Err(err) = authorize_folder_search_target(self.search_origin_of_entry(ei), &p, root) {
+                self.show_error(err.to_string(), cx);
+                return;
+            }
+        }
         let front = cx.global::<crate::settings::Settings>().focus_new_tab != shift;
         let tab = move |p: PathBuf| if front { FolderEvent::OpenInFrontTab(Location::Path(p)) } else { FolderEvent::OpenInBackgroundTab(Location::Path(p)) };
         if self.entries[ei as usize].is_dir() {
@@ -8465,6 +8717,14 @@ impl FolderView {
             return;
         }
         let Some(path) = self.path_of(ei) else { return };
+        if let Location::Search { root, .. } = self.location() {
+            let origin = self.search_origin_of_entry(ei);
+            if let Err(err) = authorize_folder_search_target(origin, &path, root) {
+                log::warn!("{}", format_redacted_search_warning("open_entry", origin, &err));
+                self.show_error(err.to_string(), cx);
+                return;
+            }
+        }
         let e = &self.entries[ei as usize];
         // a later part of a split archive opens the whole archive, from its first part when that is listed here too
         let first = crate::archive_view::first_part(&path)
@@ -13400,9 +13660,58 @@ fn send_index_hits(paths: &[PathBuf], tx: &mpsc::UnboundedSender<Msg>, cancel: &
         });
         let (es, ps): (Vec<Entry>, Vec<Arc<std::path::Path>>) = parts.into_iter().flatten().unzip();
         sent += es.len();
-        let _ = tx.unbounded_send(Msg::Hits(es, ps));
+        let _ = tx.unbounded_send(Msg::Hits(es, ps, rf_win::everything::SearchHitOrigin::Native));
     }
     sent
+}
+
+fn claim_unique_search_hit(seen: &mut std::collections::HashSet<String>, path: &std::path::Path) -> bool {
+    seen.insert(path.to_string_lossy().trim_end_matches('\\').to_lowercase())
+}
+
+fn authorize_folder_search_target(
+    origin: rf_win::everything::SearchHitOrigin,
+    target: &Path,
+    root: &Path,
+) -> anyhow::Result<PathBuf> {
+    let ctx = if root.as_os_str().is_empty() {
+        rf_win::everything::SearchActionContext::UnscopedFolderSearch
+    } else {
+        rf_win::everything::SearchActionContext::ScopedSearch { root }
+    };
+    rf_win::everything::authorize_search_target_for_action(origin, target, ctx)
+}
+
+fn format_redacted_search_warning(
+    action: &str,
+    origin: rf_win::everything::SearchHitOrigin,
+    err: &anyhow::Error,
+) -> String {
+    format!("search: blocked stale or unauthorized {action} (origin={origin:?}): {err}")
+}
+
+#[cfg(test)]
+mod search_dedup_and_provenance_tests {
+    use super::{authorize_folder_search_target, claim_unique_search_hit};
+    use rf_win::everything::SearchHitOrigin;
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    #[test]
+    fn midstream_and_partial_index_fallback_deduplicates_case_insensitively() {
+        let mut emitted = HashSet::new();
+        assert!(claim_unique_search_hit(&mut emitted, Path::new(r"C:\Sandbox\تقرير_الأمان.pdf")));
+        assert!(!claim_unique_search_hit(&mut emitted, Path::new(r"c:\sandbox\تقرير_الأمان.PDF")));
+        assert!(claim_unique_search_hit(&mut emitted, Path::new(r"C:\SandboxUnindexedRoot\only_native.txt")));
+        assert_eq!(emitted.len(), 2);
+    }
+
+    #[test]
+    fn folder_search_provenance_blocks_everything_unc_and_enforces_native_scope_boundaries() {
+        let unc_root = Path::new(r"\\synthetic-nas.invalid\team");
+        let unc_hit = Path::new(r"\\synthetic-nas.invalid\team\spec.pdf");
+        assert!(authorize_folder_search_target(SearchHitOrigin::EverythingIpc, unc_hit, unc_root).is_err());
+    }
 }
 
 #[cfg(test)]

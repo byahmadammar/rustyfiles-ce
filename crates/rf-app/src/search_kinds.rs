@@ -53,10 +53,22 @@ fn kind_word(word: &str) -> Option<Vec<&'static str>> {
 /// `text` with each kind word replaced by the `ext:` list of that kind. A text with none comes back as it is (no copy made of its
 /// words); a kind we do not know stays a word of the name, as before.
 pub fn expand(text: &str) -> String {
+    expand_joined(text, ",")
+}
+
+/// Like [`expand`], formatted for Everything's semicolon-separated `ext:mp4;mov;…` syntax.
+pub fn expand_for_everything(text: &str) -> String {
+    expand_joined(text, ";")
+}
+
+fn expand_joined(text: &str, sep: &str) -> String {
     if !text.contains(':') || !text.split_whitespace().any(|w| kind_word(w).is_some()) {
         return text.to_string();
     }
-    text.split_whitespace().map(|w| kind_word(w).map_or_else(|| w.to_string(), |exts| format!("ext:{}", exts.join(",")))).collect::<Vec<_>>().join(" ")
+    text.split_whitespace()
+        .map(|w| kind_word(w).map_or_else(|| w.to_string(), |exts| format!("ext:{}", exts.join(sep))))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -83,7 +95,10 @@ mod tests {
     fn other_texts_stay_as_they_are() {
         for q in ["", "rapor", "C:\\a b", "kind:", "kind:nothing-we-know", "note: video", "tag:video", "ext:pdf", "*.mp4"] {
             assert_eq!(expand(q), q, "{q}");
+            assert_eq!(expand_for_everything(q), q, "{q}");
         }
+        let ev = expand_for_everything("نوع:فيديو تقرير");
+        assert!(ev.starts_with("ext:mp4;mov;") && ev.contains(";mkv") && ev.ends_with(" تقرير"), "{ev}");
     }
 
     #[test]

@@ -772,6 +772,62 @@ fn session_text_width(
     text_width
 }
 
+/// Search scope cycled by the Omnibar scope button while searching:
+/// current folder, current drive, or all available/indexed drives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SearchScope {
+    #[default]
+    CurrentFolder,
+    CurrentDrive,
+    AllDrives,
+}
+
+impl SearchScope {
+    pub(crate) fn cycle(self, has_folder: bool) -> Self {
+        if !has_folder {
+            return Self::AllDrives;
+        }
+        match self {
+            Self::CurrentFolder => Self::CurrentDrive,
+            Self::CurrentDrive => Self::AllDrives,
+            Self::AllDrives => Self::CurrentFolder,
+        }
+    }
+}
+
+pub(crate) fn resolve_search_root(origin: &Location, scope: SearchScope) -> PathBuf {
+    match scope {
+        SearchScope::AllDrives => PathBuf::new(),
+        SearchScope::CurrentDrive => {
+            let base = match origin {
+                Location::Search { root, .. } => Some(root.as_path()),
+                l => l.path(),
+            };
+            base.and_then(rf_win::everything::drive_root_of).unwrap_or_default()
+        }
+        SearchScope::CurrentFolder => match origin {
+            Location::Search { root, .. } => root.clone(),
+            l => l.path().map(Path::to_path_buf).unwrap_or_default(),
+        },
+    }
+}
+
+pub(crate) fn should_schedule_live_recursive_search(
+    engine: crate::settings::SearchEnginePref,
+    scope: SearchScope,
+    in_search_or_home: bool,
+    cached_everything_ready: Option<bool>,
+) -> bool {
+    match engine {
+        crate::settings::SearchEnginePref::Everything => true,
+        crate::settings::SearchEnginePref::Automatic => match cached_everything_ready {
+            Some(true) | None => true,
+            Some(false) => scope != SearchScope::CurrentFolder || in_search_or_home,
+        },
+        crate::settings::SearchEnginePref::Native => scope != SearchScope::CurrentFolder || in_search_or_home,
+    }
+}
+
 pub struct Workspace {
     tabs: Vec<Tab>,
     /// Compact overlay (small, always-on-top window): the placement to restore on exit.
@@ -796,9 +852,13 @@ pub struct Workspace {
     address_edit_loc: Option<Location>,
     /// The Omnibar is in search mode (Ctrl+F / its search button) instead of showing the path.
     search_mode: bool,
-    /// The search runs over every indexed drive (issue 736) instead of the tab's folder: the
-    /// scope the Omnibar's globe button picks, taken up again from an active search's root.
-    search_everywhere: bool,
+    /// Search scope (`CurrentFolder`, `CurrentDrive`, `AllDrives`) chosen in the Omnibar.
+    search_scope: SearchScope,
+    /// Origin folder/page before a live recursive search started, restored on clear or Escape.
+    search_origin: Option<Location>,
+    /// Generation counter & debounce task for non-blocking live search-as-you-type.
+    live_search_gen: u64,
+    _live_search_task: Option<Task<()>>,
     /// (dark, system appearance) last pushed to the window frame (see render).
     frame_dark: Option<(bool, WindowAppearance)>,
     /// Background material last applied to the window.
@@ -2127,7 +2187,8 @@ impl Workspace {
                     }
                     return;
                 }
-                // Enter: search this folder and all subfolders.
+                // Enter: search immediately across the chosen scope and focus results.
+                this._live_search_task = None;
                 let q = input.read(cx).value().trim().to_string();
                 this.run_search(q, window, cx);
                 return;
@@ -2136,9 +2197,7 @@ impl Workspace {
                 // typing takes the list away, so its highlight goes with it
                 this.search_hist_sel = None;
                 let q = input.read(cx).value().to_string();
-                if let Some(tab) = this.tabs.get(this.active).map(|t| t.view().clone()) {
-                    tab.update(cx, |v, cx| v.set_query(q, cx));
-                }
+                this.on_search_input_changed(q, window, cx);
             }
             // clicking elsewhere: the Omnibar shows the path again (the query stays as a chip)
             if let InputEvent::Blur = ev {
@@ -2264,7 +2323,10 @@ impl Workspace {
             editing_address: false,
             address_edit_loc: None,
             search_mode: false,
-            search_everywhere: false,
+            search_scope: SearchScope::CurrentFolder,
+            search_origin: None,
+            live_search_gen: 0,
+            _live_search_task: None,
             frame_dark: None,
             applied_backdrop: None,
             backdrop_pref_seen: None,
@@ -4387,18 +4449,16 @@ impl Workspace {
 
     /// Searches the active tab's folder and its subfolders for `q`, and remembers the search.
     fn run_search(&mut self, q: String, window: &mut Window, cx: &mut Context<Self>) {
-        // (a page that is no folder, Home: every indexed drive, the empty root; it searched nothing at all before, issue 377)
-        // the globe button (or an everywhere-search being edited) widens the scope to every indexed drive, issue 736
-        let root = if self.search_everywhere {
-            PathBuf::new()
-        } else {
-            match self.active_tab().read(cx).location() {
-                Location::Search { root, .. } => root.clone(),
-                l => l.path().map(Path::to_path_buf).unwrap_or_default(),
-            }
-        };
+        let origin = self
+            .search_origin
+            .clone()
+            .unwrap_or_else(|| self.active_tab().read(cx).location().clone());
+        let root = resolve_search_root(&origin, self.search_scope);
         if q.is_empty() {
             return;
+        }
+        if self.search_origin.is_none() && !matches!(origin, Location::Search { .. }) {
+            self.search_origin = Some(origin);
         }
         // Portable Mode privacy: never persist search query history to disk (`settings.toml`).
         if rf_win::portable::data_dir().is_none() {
@@ -4406,6 +4466,75 @@ impl Workspace {
         }
         self.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Search { root, query: q }, cx));
         self.focus_active(window, cx);
+    }
+
+    /// Handles live search-as-you-type in the Omnibar without blocking the UI thread or losing input focus.
+    fn on_search_input_changed(&mut self, q: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.live_search_gen = self.live_search_gen.wrapping_add(1);
+        let my_gen = self.live_search_gen;
+        self._live_search_task = None;
+
+        let trimmed = q.trim().to_string();
+        if trimmed.is_empty() {
+            if let Some(tab) = self.tabs.get(self.active).map(|t| t.view().clone()) {
+                let restore = self.search_origin.clone();
+                let was_search = matches!(tab.read(cx).location(), Location::Search { .. });
+                tab.update(cx, |v, cx| {
+                    v.set_query(String::new(), cx);
+                    if let Location::Search { root, .. } = v.location().clone() {
+                        let back = restore.unwrap_or_else(|| {
+                            if root.as_os_str().is_empty() { Location::Home } else { Location::Path(root) }
+                        });
+                        v.navigate(back, cx);
+                    }
+                });
+                if was_search && self.search_mode {
+                    self.search.update(cx, |s, cx| s.focus(window, cx));
+                }
+            }
+            return;
+        }
+
+        if self.search_scope == SearchScope::CurrentFolder
+            && let Some(tab) = self.tabs.get(self.active).map(|t| t.view().clone())
+            && !matches!(tab.read(cx).location(), Location::Search { .. })
+        {
+            tab.update(cx, |v, cx| v.set_query(q.clone(), cx));
+        }
+
+        let engine = cx.global::<crate::settings::Settings>().search_engine;
+        let in_search_or_home =
+            matches!(self.active_tab().read(cx).location(), Location::Search { .. } | Location::Home);
+        let live_recursive = should_schedule_live_recursive_search(
+            engine,
+            self.search_scope,
+            in_search_or_home,
+            rf_win::everything::peek_is_ready_nonblocking(),
+        );
+        if !live_recursive || !self.search_mode {
+            return;
+        }
+        self._live_search_task = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
+            let _ = this.update_in(cx, |ws, window, cx| {
+                if ws.live_search_gen != my_gen || !ws.search_mode {
+                    return;
+                }
+                let origin = ws
+                    .search_origin
+                    .clone()
+                    .unwrap_or_else(|| ws.active_tab().read(cx).location().clone());
+                if ws.search_origin.is_none() && !matches!(origin, Location::Search { .. }) {
+                    ws.search_origin = Some(origin.clone());
+                }
+                let root = resolve_search_root(&origin, ws.search_scope);
+                ws.active_tab().clone().update(cx, |v, cx| {
+                    v.navigate(Location::Search { root, query: trimmed.clone() }, cx);
+                });
+                ws.search.update(cx, |s, cx| s.focus(window, cx));
+                cx.notify();
+            });
+        }));
     }
 
     /// Under the empty search box: the searches run before (a click, or the arrows and Enter, run one again).
@@ -6419,14 +6548,98 @@ impl Workspace {
             // (issue 736: while searching, the globe widens the scope to every indexed drive —
             // the scope a search on Home already has; the chip of a live everywhere-search is the same thing)
             .when(searching, |d| {
-                d.child(mode_btn("omni-scope", L::Network, self.search_everywhere, "Her yerde ara", cx, |this, _, cx| {
-                    this.search_everywhere = !this.search_everywhere;
-                    if this.picker().is_some() {
-                        let on = this.search_everywhere;
-                        crate::settings::update(cx, |s| s.picker_search_everywhere = on);
+                let (scope_icon, scope_label, scope_tip) = match self.search_scope {
+                    SearchScope::CurrentFolder => (L::Folder, t!("Bu klasör"), "Kapsam: Bu klasör"),
+                    SearchScope::CurrentDrive => (L::HardDrive, t!("Bu sürücü"), "Kapsam: Bu sürücü"),
+                    SearchScope::AllDrives => (L::Network, t!("Tüm sürücüler"), "Kapsam: Tüm sürücüler"),
+                };
+                let scope_pill = h_flex()
+                    .id("omni-scope")
+                    .h(px(24.))
+                    .px_2()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
+                    .bg(p.hover)
+                    .text_xs()
+                    .text_color(p.text)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(p.pressed))
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(scope_tip)).build(w, cx))
+                    .child(Icon::new(scope_icon).size(px(13.)).text_color(p.accent))
+                    .child(scope_label)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let origin = this
+                            .search_origin
+                            .clone()
+                            .unwrap_or_else(|| this.active_tab().read(cx).location().clone());
+                        let has_folder = origin.path().is_some();
+                        this.search_scope = this.search_scope.cycle(has_folder);
+                        if this.picker().is_some() {
+                            let everywhere = this.search_scope == SearchScope::AllDrives;
+                            crate::settings::update(cx, |s| s.picker_search_everywhere = everywhere);
+                        }
+                        let q = this.search.read(cx).value().to_string();
+                        if !q.trim().is_empty() {
+                            this.on_search_input_changed(q, window, cx);
+                        }
+                        cx.notify();
+                    }));
+
+                let engine_pref = cx.global::<crate::settings::Settings>().search_engine;
+                let ev_ready = rf_win::everything::peek_is_ready_nonblocking() == Some(true);
+                let tab_ref = self.active_tab().read(cx);
+                let answered_by = tab_ref.search_answered_by;
+                let in_search_loc = matches!(tab_ref.location(), Location::Search { .. });
+                let (eng_icon, eng_label, eng_accent, eng_warn) = match (engine_pref, in_search_loc, answered_by) {
+                    (crate::settings::SearchEnginePref::Native, _, _) => (L::Search, t!("Yerel arama"), false, false),
+                    (_, true, Some(crate::folder_view::SearchAnsweredBy::Everything)) => {
+                        (L::Zap, t!("Everything · Hazır"), true, false)
                     }
-                    cx.notify();
-                }))
+                    (_, true, Some(crate::folder_view::SearchAnsweredBy::NativeFallback)) => {
+                        (L::FolderSearch, t!("Yerel arama (yedek)"), false, false)
+                    }
+                    (_, true, Some(crate::folder_view::SearchAnsweredBy::Native)) => {
+                        (L::Search, t!("Yerel arama"), false, false)
+                    }
+                    (crate::settings::SearchEnginePref::Everything, _, _) if !ev_ready => {
+                        (L::TriangleAlert, t!("Everything kapalı"), false, true)
+                    }
+                    _ if ev_ready => (L::Zap, t!("Everything · Hazır"), true, false),
+                    _ => (L::FolderSearch, t!("Yerel arama (yedek)"), false, false),
+                };
+                let engine_pill = h_flex()
+                    .id("omni-engine-status")
+                    .h(px(24.))
+                    .px_2()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
+                    .text_xs()
+                    .text_color(if eng_warn {
+                        p.danger
+                    } else if eng_accent {
+                        p.text
+                    } else {
+                        p.text_secondary
+                    })
+                    .child(
+                        Icon::new(eng_icon)
+                            .size(px(12.))
+                            .text_color(if eng_warn {
+                                p.danger
+                            } else if eng_accent {
+                                p.accent
+                            } else {
+                                p.text_secondary
+                            }),
+                    )
+                    .child(eng_label);
+
+                d.child(scope_pill).child(engine_pill)
             })
             .when(!chrome.compact, |d| {
                 d.child(mode_btn("omni-cmd", L::SquareChevronRight, self.palette.is_some(), "Komut paleti  (Ctrl+Shift+P)", cx, |this, window, cx| {
@@ -6488,11 +6701,22 @@ impl Workspace {
         self.search_mode = true;
         self.search_hist_sel = None;
         self.finish_address_edit();
-        // an active search keeps its scope: a search that runs everywhere searches everywhere until it says otherwise
-        self.search_everywhere = matches!(self.active_tab().read(cx).location(), Location::Search { root, .. } if root.as_os_str().is_empty())
-            // an Open/Save dialog remembers the globe from one dialog to the next (discussion 1231: a search there is mostly for a file
-            // somewhere else, as Listary's)
-            || (self.picker().is_some() && cx.global::<crate::settings::Settings>().picker_search_everywhere);
+        let cur_loc = self.active_tab().read(cx).location().clone();
+        if !matches!(cur_loc, Location::Search { .. }) {
+            self.search_origin = Some(cur_loc.clone());
+        }
+        self.search_scope = match &cur_loc {
+            Location::Search { root, .. } if root.as_os_str().is_empty() => SearchScope::AllDrives,
+            Location::Search { root, .. }
+                if rf_win::everything::drive_root_of(root).as_deref() == Some(root.as_path())
+                    && self.search_origin.as_ref().and_then(Location::path) != Some(root.as_path()) =>
+            {
+                SearchScope::CurrentDrive
+            }
+            _ if self.picker().is_some() && cx.global::<crate::settings::Settings>().picker_search_everywhere => SearchScope::AllDrives,
+            _ if cur_loc.path().is_none() && !matches!(cur_loc, Location::Search { .. }) => SearchScope::AllDrives,
+            _ => SearchScope::CurrentFolder,
+        };
         self.clear_suggestions();
         self.search.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
@@ -6501,14 +6725,18 @@ impl Workspace {
     fn exit_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search_mode = false;
         self.search_hist_sel = None;
+        self._live_search_task = None;
+        self.live_search_gen = self.live_search_gen.wrapping_add(1);
+        let origin = self.search_origin.take();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
         if let Some(tab) = self.tabs.get(self.active).map(|t| t.view().clone()) {
             tab.update(cx, |v, cx| {
                 v.set_query(String::new(), cx);
-                // leave a recursive search result back to its folder
-                // (a search started on Home has no folder: back to Home)
                 if let Location::Search { root, .. } = v.location().clone() {
-                    v.navigate(if root.as_os_str().is_empty() { Location::Home } else { Location::Path(root) }, cx);
+                    let target = origin.unwrap_or_else(|| {
+                        if root.as_os_str().is_empty() { Location::Home } else { Location::Path(root) }
+                    });
+                    v.navigate(target, cx);
                 }
             });
         }
@@ -8712,7 +8940,7 @@ impl Workspace {
     fn render_statusbar(&mut self, p: &Palette, strip_bar_w: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let in_folder = {
             let loc = self.active_tab().read(cx).location();
-            loc.path().is_some() || matches!(loc, Location::Tag(_) | Location::Library { .. })
+            loc.path().is_some() || matches!(loc, Location::Tag(_) | Location::Library { .. } | Location::Search { .. })
         };
         let dur_enabled = cx.global::<crate::settings::Settings>().statusbar_media_duration;
         self.active_tab().update(cx, |tab, cx| tab.sync_selection_duration(in_folder && dur_enabled, cx));
@@ -8785,6 +9013,19 @@ impl Workspace {
                 let text = tab.search_stage.map_or_else(|| t!("Yükleniyor…").to_string(), |s| s.text().to_string());
                 left = left.child(text);
                 busy = true;
+            } else if matches!(tab.location(), Location::Search { .. }) {
+                let badge = match tab.search_answered_by {
+                    Some(crate::folder_view::SearchAnsweredBy::Everything) => t!("Everything · Hazır"),
+                    Some(crate::folder_view::SearchAnsweredBy::NativeFallback) => t!("Yerel arama (yedek)"),
+                    Some(crate::folder_view::SearchAnsweredBy::Native) => t!("Yerel arama"),
+                    None if cx.global::<crate::settings::Settings>().search_engine
+                        == crate::settings::SearchEnginePref::Automatic =>
+                    {
+                        t!("Yerel arama (yedek)")
+                    }
+                    None => t!("Yerel arama"),
+                };
+                left = left.child(div().text_color(p.text_secondary).child(badge));
             }
             // values being read for a sort or grouping by a property column
             if let Some(s) = tab.prop_status() {
@@ -12347,5 +12588,56 @@ mod picker_single_pane_tests {
         assert_eq!(super::next_click_pref(ClickPref::Never), ClickPref::Always);
         assert_eq!(super::next_click_pref(ClickPref::Always), ClickPref::Never);
         assert_eq!(super::next_click_pref(ClickPref::Folders), ClickPref::Never);
+    }
+
+    #[test]
+    fn search_scope_cycles_and_resolves_folder_drive_and_all_drives() {
+        use super::{SearchScope, resolve_search_root};
+        let loc = Location::Path(PathBuf::from(r"C:\Projects\RustyFiles"));
+        assert_eq!(SearchScope::CurrentFolder.cycle(true), SearchScope::CurrentDrive);
+        assert_eq!(SearchScope::CurrentDrive.cycle(true), SearchScope::AllDrives);
+        assert_eq!(SearchScope::AllDrives.cycle(true), SearchScope::CurrentFolder);
+        assert_eq!(SearchScope::CurrentFolder.cycle(false), SearchScope::AllDrives);
+
+        assert_eq!(resolve_search_root(&loc, SearchScope::CurrentFolder), PathBuf::from(r"C:\Projects\RustyFiles"));
+        assert_eq!(resolve_search_root(&loc, SearchScope::CurrentDrive), PathBuf::from(r"C:\"));
+        assert_eq!(resolve_search_root(&loc, SearchScope::AllDrives), PathBuf::new());
+    }
+
+    #[test]
+    fn b02_09_live_recursive_debounce_gate_never_blocks_on_cold_or_slow_peer() {
+        use super::{SearchScope, should_schedule_live_recursive_search};
+        use crate::settings::SearchEnginePref;
+
+        assert!(should_schedule_live_recursive_search(
+            SearchEnginePref::Automatic,
+            SearchScope::CurrentFolder,
+            false,
+            None,
+        ));
+        assert!(should_schedule_live_recursive_search(
+            SearchEnginePref::Automatic,
+            SearchScope::CurrentFolder,
+            false,
+            Some(true),
+        ));
+        assert!(!should_schedule_live_recursive_search(
+            SearchEnginePref::Automatic,
+            SearchScope::CurrentFolder,
+            false,
+            Some(false),
+        ));
+        assert!(should_schedule_live_recursive_search(
+            SearchEnginePref::Automatic,
+            SearchScope::CurrentDrive,
+            false,
+            Some(false),
+        ));
+        assert!(should_schedule_live_recursive_search(
+            SearchEnginePref::Everything,
+            SearchScope::CurrentFolder,
+            false,
+            Some(false),
+        ));
     }
 }

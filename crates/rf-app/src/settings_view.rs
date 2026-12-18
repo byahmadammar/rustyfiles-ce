@@ -4949,6 +4949,33 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Dizinlenmiş klasörlerde dosya içerikleri de aranır ve kind:picture, size:>10MB gibi filtreler çalışır")),
         sw("search-index", p, s.search_index, |s, v| s.search_index = v),
     ));
+    let ev_status_desc = match rf_win::everything::peek_cached_status().0 {
+        Some(st) if st.db_loaded => format!("Everything {} · {}", st.version_string(), t!("Everything · Hazır")),
+        Some(st) => format!("Everything {} · {}", st.version_string(), t!("Everything veritabanı henüz hazır değil")),
+        None => {
+            if !collecting() {
+                rf_win::everything::trigger_status_refresh_background();
+            }
+            t!("Automatic uses Everything when available and falls back to RustyFiles Native Search").to_string()
+        }
+    };
+    v.push(card(
+        p,
+        L::Search,
+        t!("Arama motoru"),
+        Some(&ev_status_desc),
+        dropdown(
+            "search-engine",
+            p,
+            s.search_engine,
+            vec![
+                (crate::settings::SearchEnginePref::Automatic, t!("Otomatik").into()),
+                (crate::settings::SearchEnginePref::Everything, "Everything".into()),
+                (crate::settings::SearchEnginePref::Native, t!("Yerel arama").into()),
+            ],
+            |s, v| s.search_engine = v,
+        ),
+    ));
     // while a drive's first build runs, keep the status line moving: the entries counted so far
     // change every second or two, and a share can take minutes (issue 736's progress display)
     if cx.global::<Settings>().name_index && !collecting() && rf_win::indexer::status().iter().any(|(_, st, ..)| *st == rf_win::indexer::State::Building) {

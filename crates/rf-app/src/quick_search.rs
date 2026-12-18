@@ -426,6 +426,8 @@ struct Use {
     title: String,
     detail: String,
     target: Target,
+    #[serde(default)]
+    from_everything: bool,
 }
 
 #[derive(Default)]
@@ -507,11 +509,20 @@ pub(crate) fn remember(item: &Item) {
     }
     let key = item.target.key();
     let snapshot = with_usage(|m| {
-        let e = m.entry(key).or_insert_with(|| Use { count: 0, last: 0, title: item.title.clone(), detail: item.detail.clone(), target: item.target.clone() });
+        let from_everything = item.origin == rf_win::everything::SearchHitOrigin::EverythingIpc;
+        let e = m.entry(key).or_insert_with(|| Use {
+            count: 0,
+            last: 0,
+            title: item.title.clone(),
+            detail: item.detail.clone(),
+            target: item.target.clone(),
+            from_everything,
+        });
         e.count += 1;
         e.last = now_secs();
         e.title = item.title.clone();
         e.detail = item.detail.clone();
+        e.from_everything = from_everything;
         // a long tail of one-off items is not worth keeping
         if m.len() > 600 {
             let mut v: Vec<(String, i32, u64)> = m.iter().map(|(k, u)| (k.clone(), boost(u), u.last)).collect();
@@ -861,6 +872,7 @@ pub struct Item {
     pub detail: String,
     pub section: Section,
     pub score: i32,
+    pub origin: rf_win::everything::SearchHitOrigin,
 }
 
 /// Everything found for one query, in the order shown.
@@ -904,6 +916,21 @@ pub(crate) fn engine_name(engine: WebSearch) -> &'static str {
 
 pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
+}
+
+pub(crate) fn authorize_quick_search_path(
+    origin: rf_win::everything::SearchHitOrigin,
+    path: &Path,
+) -> anyhow::Result<PathBuf> {
+    rf_win::everything::authorize_search_target_for_action(
+        origin,
+        path,
+        rf_win::everything::SearchActionContext::QuickSearch,
+    )
+}
+
+fn format_redacted_quick_search_warning(action: &str, origin: rf_win::everything::SearchHitOrigin, err: &anyhow::Error) -> String {
+    format!("quick search: blocked stale/unauthorized {action} (origin={origin:?}): {err}")
 }
 
 /// Recognizes a whole web address without turning a file name or search phrase into a URL.
@@ -959,6 +986,7 @@ fn direct_file_path(query: &str) -> Option<Item> {
         target: Target::Path { path: path.to_path_buf(), dir: metadata.is_dir() },
         section: Section::Files,
         score: 0,
+        origin: rf_win::everything::SearchHitOrigin::Native,
     })
 }
 
@@ -967,7 +995,14 @@ fn search(query: &str, engine: WebSearch, with_bookmarks: bool, index_on: bool, 
     if engine != WebSearch::Off
         && let Some(url) = direct_web_url(query)
     {
-        let item = Item { title: url.clone(), detail: t!("Tarayıcıda aç").to_string(), target: Target::Url { url }, section: Section::Web, score: 0 };
+        let item = Item {
+            title: url.clone(),
+            detail: t!("Tarayıcıda aç").to_string(),
+            target: Target::Url { url },
+            section: Section::Web,
+            score: 0,
+            origin: rf_win::everything::SearchHitOrigin::Native,
+        };
         return Found { items: vec![item], index_building: false, index_off: false };
     }
     if let Some(item) = direct_file_path(query) {
@@ -986,7 +1021,17 @@ fn search(query: &str, engine: WebSearch, with_bookmarks: bool, index_on: bool, 
     }
     let mut items = merge(query, local, files.items);
     if let Some(result) = answer {
-        items.insert(0, Item { title: result.clone(), detail: t!("Panoya kopyala").to_string(), target: Target::Calc { result }, section: Section::Calc, score: 0 });
+        items.insert(
+            0,
+            Item {
+                title: result.clone(),
+                detail: t!("Panoya kopyala").to_string(),
+                target: Target::Calc { result },
+                section: Section::Calc,
+                score: 0,
+                origin: rf_win::everything::SearchHitOrigin::Native,
+            },
+        );
     }
     Found { items, index_building: files.index_building, index_off: files.index_off }
 }
@@ -1011,7 +1056,18 @@ pub(crate) fn recent() -> Vec<Item> {
             _ => true,
         })
         .take(8)
-        .map(|u| Item { target: u.target.clone(), title: u.title.clone(), detail: u.detail.clone(), section: Section::Recent, score: 0 })
+        .map(|u| Item {
+            target: u.target.clone(),
+            title: u.title.clone(),
+            detail: u.detail.clone(),
+            section: Section::Recent,
+            score: 0,
+            origin: if u.from_everything {
+                rf_win::everything::SearchHitOrigin::EverythingIpc
+            } else {
+                rf_win::everything::SearchHitOrigin::Native
+            },
+        })
         .collect()
 }
 
@@ -1022,7 +1078,14 @@ fn recycle_bin_item(q: &str, lift: &impl Fn(&Target) -> i32) -> Option<Item> {
     let title = t!("Geri dönüşüm kutusu");
     let s = [title, "Recycle Bin", "Geri dönüşüm kutusu"].iter().filter_map(|name| score_with(name, q, true)).max()?;
     let target = Target::RecycleBin;
-    Some(Item { score: s + lift(&target), title: title.to_string(), detail: t!("Klasör").to_string(), section: Section::Apps, target })
+    Some(Item {
+        score: s + lift(&target),
+        title: title.to_string(),
+        detail: t!("Klasör").to_string(),
+        section: Section::Apps,
+        target,
+        origin: rf_win::everything::SearchHitOrigin::Native,
+    })
 }
 
 /// The sources that need no file index and answer at once: installed apps, bookmarks (when asked for) and the web search, in that
@@ -1041,7 +1104,14 @@ pub(crate) fn search_local(query: &str, engine: WebSearch, with_bookmarks: bool)
             let by_name = score_with(&app.name, &q, true);
             let by_file = crate::run_names::app_file_stem(&app.id).and_then(|stem| score(&stem, &q)).map(|s| s - FILE_NAME_MATCH);
             let s = by_name.max(by_file)?;
-            Some(Item { score: s + lift(&t), title: app.name.clone(), detail: String::new(), section: Section::Apps, target: t })
+            Some(Item {
+                score: s + lift(&t),
+                title: app.name.clone(),
+                detail: String::new(),
+                section: Section::Apps,
+                target: t,
+                origin: rf_win::everything::SearchHitOrigin::Native,
+            })
         })
         .collect();
     // a run command, as Windows' search and the Run box have it: the query IS the name of a program (`dxdiag`, `regedit`,
@@ -1052,7 +1122,14 @@ pub(crate) fn search_local(query: &str, engine: WebSearch, with_bookmarks: bool)
         if !an_app_is_it {
             let folder = exe.parent().map(|d| d.display().to_string()).unwrap_or_default();
             let t = Target::Path { path: exe.clone(), dir: false };
-            a.push(Item { score: RUN_COMMAND + lift(&t), title: file_name(&exe), detail: format!("{} · {folder}", t!("Komut")), section: Section::Apps, target: t });
+            a.push(Item {
+                score: RUN_COMMAND + lift(&t),
+                title: file_name(&exe),
+                detail: format!("{} · {folder}", t!("Komut")),
+                section: Section::Apps,
+                target: t,
+                origin: rf_win::everything::SearchHitOrigin::Native,
+            });
         }
     }
     a.sort_by_key(|i| std::cmp::Reverse(i.score));
@@ -1072,7 +1149,14 @@ pub(crate) fn search_local(query: &str, engine: WebSearch, with_bookmarks: bool)
                 let host = bm.url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").trim_start_matches("www.");
                 let s = score(&bm.name, &q).or_else(|| score(host, &q).map(|s| s - 100))?;
                 let t = Target::Url { url: bm.url.clone() };
-                Some(Item { score: s + lift(&t), title: bm.name.clone(), detail: host.to_string(), section: Section::Bookmarks, target: t })
+                Some(Item {
+                    score: s + lift(&t),
+                    title: bm.name.clone(),
+                    detail: host.to_string(),
+                    section: Section::Bookmarks,
+                    target: t,
+                    origin: rf_win::everything::SearchHitOrigin::Native,
+                })
             })
             .collect();
         b.sort_by_key(|i| std::cmp::Reverse(i.score));
@@ -1086,6 +1170,7 @@ pub(crate) fn search_local(query: &str, engine: WebSearch, with_bookmarks: bool)
             detail: engine_name(engine).to_string(),
             section: Section::Web,
             score: 0,
+            origin: rf_win::everything::SearchHitOrigin::Native,
         });
     }
     items
@@ -1128,19 +1213,94 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
     }
     // a wildcard query ("*.psd") is the index's glob: its hits all match equally
     let glob = query.contains(['*', '?']);
-    let mut hits: Vec<(i32, PathBuf)> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut add = |p: PathBuf, hits: &mut Vec<(i32, PathBuf)>| {
-        if !seen.insert(p.clone()) {
+    let hidden = INCLUDE_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+    let mut hits: Vec<(i32, PathBuf, rf_win::everything::SearchHitOrigin)> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut add = |p: PathBuf,
+                   orig: rf_win::everything::SearchHitOrigin,
+                   hits: &mut Vec<(i32, PathBuf, rf_win::everything::SearchHitOrigin)>| {
+        if !seen.insert(p.to_string_lossy().trim_end_matches('\\').to_lowercase()) {
             return;
         }
-        let s = if glob { Some(500) } else { score(&file_name(&p), &q) };
+        let s = if glob { Some(500) } else { score(&file_name(&p), &q).or(Some(420)) };
         if let Some(s) = s {
-            // a shallower path is likelier what is meant
             let depth = p.components().count() as i32;
-            hits.push((s - depth * 4, p));
+            hits.push((s - depth * 4, p, orig));
         }
     };
+
+    let engine_pref = crate::settings::search_engine();
+    if engine_pref != crate::settings::SearchEnginePref::Native {
+        let mut ev_paths: Vec<PathBuf> = Vec::new();
+        let outcome = rf_win::everything::search_stream(
+            query.trim(),
+            None,
+            &rf_win::everything::SearchFilters::default(),
+            rf_core::SortKey::Name,
+            false,
+            hidden,
+            MAX_FILE_RESULT_LIMIT,
+            &|| false,
+            &mut |batch| {
+                ev_paths.extend(batch.into_iter().map(|h| h.path));
+            },
+        );
+        for p in ev_paths {
+            add(p, rf_win::everything::SearchHitOrigin::EverythingIpc, &mut hits);
+        }
+        match outcome {
+            rf_win::everything::SearchOutcome::Completed { .. } => {
+                for u in used.values() {
+                    if let Target::Path { path, .. } = &u.target
+                        && (glob || score(&file_name(path), &q).is_some())
+                        && path.exists()
+                    {
+                        let orig = if u.from_everything {
+                            rf_win::everything::SearchHitOrigin::EverythingIpc
+                        } else {
+                            rf_win::everything::SearchHitOrigin::Native
+                        };
+                        add(path.clone(), orig, &mut hits);
+                    }
+                }
+                let mut f: Vec<Item> = hits
+                    .into_iter()
+                    .map(|(s, p, orig)| {
+                        let target = Target::Path { path: p.clone(), dir: false };
+                        Item {
+                            score: s + lift(&target),
+                            title: file_name(&p),
+                            detail: p.parent().map(|d| d.display().to_string()).unwrap_or_default(),
+                            section: Section::Files,
+                            target,
+                            origin: orig,
+                        }
+                    })
+                    .collect();
+                f.sort_by_key(|i| std::cmp::Reverse(i.score));
+                f.truncate(limit);
+                for i in &mut f {
+                    if let Target::Path { path, dir } = &mut i.target {
+                        *dir = std::fs::metadata(&*path).is_ok_and(|m| m.is_dir());
+                    }
+                }
+                return FilesFound { items: f, index_building: false, index_off: false };
+            }
+            rf_win::everything::SearchOutcome::DbNotLoaded
+                if engine_pref == crate::settings::SearchEnginePref::Everything =>
+            {
+                return FilesFound { items: Vec::new(), index_building: true, index_off: false };
+            }
+            _ if engine_pref == crate::settings::SearchEnginePref::Everything => {
+                return FilesFound { items: Vec::new(), index_building: false, index_off: true };
+            }
+            _ => {
+                // `Automatic` mode: fall through to union/fallback with `rf_win::indexer`, keeping any
+                // verified Everything hits already in `hits` and deduplicating via `seen`!
+            }
+        }
+    }
+
     for (root, state, _, _) in status {
         match state {
             rf_win::indexer::State::Ready => {}
@@ -1153,10 +1313,9 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
         // the best names first, whatever their place in the index (a common fragment matches
         // tens of thousands of files)
         let rank = |name: &str| if glob { Some(500) } else { score(name, &q) };
-        let hidden = INCLUDE_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
         if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, hidden, MAX_FILE_RESULT_LIMIT, &rank) {
             for (_, p) in found {
-                add(p, &mut hits);
+                add(p, rf_win::everything::SearchHitOrigin::Native, &mut hits);
             }
         }
     }
@@ -1167,14 +1326,26 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
             && (glob || score(&file_name(path), &q).is_some())
             && path.exists()
         {
-            add(path.clone(), &mut hits);
+            let orig = if u.from_everything {
+                rf_win::everything::SearchHitOrigin::EverythingIpc
+            } else {
+                rf_win::everything::SearchHitOrigin::Native
+            };
+            add(path.clone(), orig, &mut hits);
         }
     }
     let mut f: Vec<Item> = hits
         .into_iter()
-        .map(|(s, p)| {
+        .map(|(s, p, orig)| {
             let target = Target::Path { path: p.clone(), dir: false };
-            Item { score: s + lift(&target), title: file_name(&p), detail: p.parent().map(|d| d.display().to_string()).unwrap_or_default(), section: Section::Files, target }
+            Item {
+                score: s + lift(&target),
+                title: file_name(&p),
+                detail: p.parent().map(|d| d.display().to_string()).unwrap_or_default(),
+                section: Section::Files,
+                target,
+                origin: orig,
+            }
         })
         .collect();
     f.sort_by_key(|i| std::cmp::Reverse(i.score));
@@ -1511,23 +1682,49 @@ impl QuickSearch {
                 });
             }
             (Target::Path { path, .. }, How::ShowInFolder) => {
-                let msg = format!("{}{}", crate::workspace::SELECT_HERE_PREFIX, path.display());
+                let verified = match authorize_quick_search_path(item.origin, path) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        log::warn!("{}", format_redacted_quick_search_warning("show_location", item.origin, &e));
+                        return;
+                    }
+                };
+                let msg = format!("{}{}", crate::workspace::SELECT_HERE_PREFIX, verified.display());
                 cx.defer(move |cx| crate::workspace::route_ipc(msg, cx));
             }
             (Target::Path { path, .. }, How::Preview) => {
+                let verified = match authorize_quick_search_path(item.origin, path) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        log::warn!("{}", format_redacted_quick_search_warning("preview", item.origin, &e));
+                        return;
+                    }
+                };
                 rf_win::look::win::allow_any_foreground();
-                crate::look::ipc::send(crate::look::ipc::Msg::Show(path.clone(), crate::look::ShowOpts::default()), true);
+                crate::look::ipc::send(crate::look::ipc::Msg::Show(verified, crate::look::ShowOpts::default()), true);
             }
             (Target::Path { path, dir: true }, How::Open) => {
-                // a folder opens in rustyfiles
-                let msg = path.display().to_string();
+                let verified = match authorize_quick_search_path(item.origin, path) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        log::warn!("{}", format_redacted_quick_search_warning("open_folder", item.origin, &e));
+                        return;
+                    }
+                };
+                let msg = verified.display().to_string();
                 cx.defer(move |cx| crate::workspace::route_ipc(msg, cx));
             }
             (Target::Path { path, dir: false }, How::Open) => {
-                let p = path.clone();
+                let verified = match authorize_quick_search_path(item.origin, path) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        log::warn!("{}", format_redacted_quick_search_warning("open_file", item.origin, &e));
+                        return;
+                    }
+                };
                 launch(move || {
-                    if let Err(e) = rf_win::openrules::open(&p) {
-                        log::warn!("quick search: open {}: {e:#}", p.display());
+                    if let Err(e) = rf_win::openrules::open(&verified) {
+                        log::warn!("{}", format_redacted_quick_search_warning("openrules_exec", item.origin, &e));
                     }
                 });
             }
@@ -2089,7 +2286,7 @@ mod tests {
     fn forgetting_one_item_takes_its_use_and_its_choices_and_nothing_else() {
         use super::{Pick, Picks, Target, Use, forget_in};
         use std::collections::HashMap;
-        let used = |id: &str| Use { count: 3, last: 1, title: id.into(), detail: String::new(), target: Target::App { id: id.into(), name: id.into() } };
+        let used = |id: &str| Use { count: 3, last: 1, title: id.into(), detail: String::new(), target: Target::App { id: id.into(), name: id.into() }, from_everything: false };
         let mut map: HashMap<String, Use> = [("app:a".to_string(), used("a")), ("app:b".to_string(), used("b"))].into_iter().collect();
         let pick = Pick { count: 1, last: 1 };
         let mut picks: Picks = HashMap::new();
@@ -2245,13 +2442,34 @@ mod pick_tests {
     const NOW: u64 = 1_800_000_000;
 
     fn app(name: &str, score: i32) -> Item {
-        Item { target: Target::App { id: format!("id-{name}"), name: name.into() }, title: name.into(), detail: String::new(), section: Section::Apps, score }
+        Item {
+            target: Target::App { id: format!("id-{name}"), name: name.into() },
+            title: name.into(),
+            detail: String::new(),
+            section: Section::Apps,
+            score,
+            origin: rf_win::everything::SearchHitOrigin::Native,
+        }
     }
     fn file(path: &str, score: i32) -> Item {
-        Item { target: Target::Path { path: PathBuf::from(path), dir: false }, title: path.into(), detail: String::new(), section: Section::Files, score }
+        Item {
+            target: Target::Path { path: PathBuf::from(path), dir: false },
+            title: path.into(),
+            detail: String::new(),
+            section: Section::Files,
+            score,
+            origin: rf_win::everything::SearchHitOrigin::Native,
+        }
     }
     fn web(q: &str) -> Item {
-        Item { target: Target::Web { query: q.into() }, title: q.into(), detail: String::new(), section: Section::Web, score: 0 }
+        Item {
+            target: Target::Web { query: q.into() },
+            title: q.into(),
+            detail: String::new(),
+            section: Section::Web,
+            score: 0,
+            origin: rf_win::everything::SearchHitOrigin::Native,
+        }
     }
 
     #[test]

@@ -924,6 +924,36 @@ pub(crate) fn renderer_mode(pref: RendererPref, dock: bool) -> gpui_platform_win
     }
 }
 
+/// Primary file search engine (`Automatic` uses Everything when available and falls back to RustyFiles Native Search).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchEnginePref {
+    #[default]
+    #[serde(alias = "auto")]
+    Automatic,
+    Everything,
+    #[serde(alias = "rustyfiles")]
+    Native,
+}
+
+impl SearchEnginePref {
+    pub fn as_u8(self) -> u8 {
+        match self {
+            Self::Automatic => 0,
+            Self::Everything => 1,
+            Self::Native => 2,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Everything,
+            2 => Self::Native,
+            _ => Self::Automatic,
+        }
+    }
+}
+
 /// How the interface is drawn: Auto moves to the CPU while the graphics card is busy and back, Gpu and Cpu stay where they are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -1698,6 +1728,8 @@ pub struct Settings {
     pub own_thumbnails: bool,
     /// After extracting an archive into a new folder, that folder opens in a tab.
     pub open_after_extract: bool,
+    /// Primary search backend (`Automatic`, `Everything`, or `Native`).
+    pub search_engine: SearchEnginePref,
     /// Search through the Windows Search index (contents, AQS) where the folder is indexed.
     pub search_index: bool,
     /// Our own name index of the local drives: searching in subfolders takes milliseconds.
@@ -2426,6 +2458,7 @@ impl Default for Settings {
             own_thumbnails: true,
             archives_open_in: ArchiveOpen::Here,
             open_after_extract: false,
+            search_engine: SearchEnginePref::Automatic,
             search_index: true,
             name_index: true,
             index_excluded: Vec::new(),
@@ -2609,6 +2642,13 @@ static SOLID_CLEARTYPE: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 static EXPLORER_METRICS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static COMPACT_MENUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DOCK_ON_RIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SEARCH_ENGINE: AtomicU8 = AtomicU8::new(0);
+static AUTO_INDEX_SYNC_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Active search engine preference (`Automatic`, `Everything`, or `Native`), readable off the UI thread.
+pub fn search_engine() -> SearchEnginePref {
+    SearchEnginePref::from_u8(SEARCH_ENGINE.load(Ordering::Relaxed))
+}
 
 /// The Dock stands on the screen's right edge: its islands are top, middle and bottom (the texts that name them follow).
 pub fn dock_on_right() -> bool {
@@ -3145,7 +3185,37 @@ impl Settings {
         rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
         rf_win::dock::fullscreen::set_ignored_apps(&self.dock_fullscreen_ignored_apps);
-        sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
+        SEARCH_ENGINE.store(self.search_engine.as_u8(), Ordering::Relaxed);
+        let sync_gen = AUTO_INDEX_SYNC_GEN.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        match self.search_engine {
+            SearchEnginePref::Native => {
+                sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
+            }
+            SearchEnginePref::Everything => {
+                rf_win::everything::trigger_status_refresh_background();
+                sync_name_index(false, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
+            }
+            SearchEnginePref::Automatic => {
+                if !self.name_index {
+                    sync_name_index(false, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
+                } else {
+                    let excluded = self.index_excluded.clone();
+                    let hard_drives = self.index_hard_drives;
+                    let drives = self.index_drives.clone();
+                    let clouds = self.index_clouds.clone();
+                    let _ = std::thread::Builder::new()
+                        .name("rf-ev-idx-sync".into())
+                        .spawn(move || {
+                            let _ = rf_win::everything::refresh_cached_status();
+                            let ev_covers_all = rf_win::everything::is_all_local_drives_completely_indexed();
+                            if AUTO_INDEX_SYNC_GEN.load(Ordering::Acquire) != sync_gen {
+                                return;
+                            }
+                            sync_name_index(!ev_covers_all, &excluded, hard_drives, &drives, &clouds);
+                        });
+                }
+            }
+        }
         crate::i18n::set(self.language);
         crate::aliases::set(self.folder_aliases.clone());
         crate::quick_search::set_file_search_options(self.show_hidden, self.quick_search_file_limit());
@@ -3597,6 +3667,17 @@ mod tests {
         assert!(!d.space_seer, "third-party Seer preview execution off by default");
         assert!(!d.usb_stop_hotkey, "global USB force-stop hotkey off by default");
         assert!(!d.hide_shortcut_extensions, "shortcut extension hiding off by default");
+        assert_eq!(d.search_engine, super::SearchEnginePref::Automatic);
+        for (pref, code) in [
+            (super::SearchEnginePref::Automatic, "automatic"),
+            (super::SearchEnginePref::Everything, "everything"),
+            (super::SearchEnginePref::Native, "native"),
+        ] {
+            let s = super::Settings { search_engine: pref, ..Default::default() };
+            let text = toml::to_string_pretty(&s).unwrap();
+            assert!(text.contains(&format!("search_engine = \"{code}\"")), "{text}");
+            assert_eq!(super::Settings::parse_lenient(&text).unwrap().search_engine, pref);
+        }
     }
 
     #[test]

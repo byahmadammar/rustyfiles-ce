@@ -53,6 +53,7 @@ pub struct Hit {
     pub score: i32,
     pub dir: bool,
     pub path: PathBuf,
+    pub from_everything: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,7 +126,13 @@ pub fn encode_reply(r: &Reply) -> String {
         if path.chars().count() > MAX_PATH_CHARS {
             continue;
         }
-        let entry = format!("\t{}\t{}\t{}", h.score, if h.dir { 'd' } else { 'f' }, escape(&path));
+        let kind = match (h.dir, h.from_everything) {
+            (true, false) => 'd',
+            (false, false) => 'f',
+            (true, true) => 'D',
+            (false, true) => 'F',
+        };
+        let entry = format!("\t{}\t{kind}\t{}", h.score, escape(&path));
         if hits.len() + entry.len() > budget {
             // Keep the highest-ranked hits that fit in one reply.
             break;
@@ -155,13 +162,15 @@ pub fn decode_reply(msg: &str) -> Option<Reply> {
     let mut hits = Vec::with_capacity(n.min(64));
     for _ in 0..n {
         let score = f.next()?.parse().ok()?;
-        let dir = match f.next()? {
-            "d" => true,
-            "f" => false,
+        let (dir, from_everything) = match f.next()? {
+            "d" => (true, false),
+            "f" => (false, false),
+            "D" => (true, true),
+            "F" => (false, true),
             _ => return None,
         };
         let path = PathBuf::from(unescape(f.next()?)?);
-        hits.push(Hit { score, dir, path });
+        hits.push(Hit { score, dir, path, from_everything });
     }
     // anything left over is a message from a newer version: ignored, not an error
     Some(Reply { id, index, hits })
@@ -324,7 +333,12 @@ pub fn handle_request(msg: &str, index_on: bool) -> bool {
                 .items
                 .into_iter()
                 .filter_map(|i| match i.target {
-                    crate::quick_search::Target::Path { path, dir } => Some(Hit { score: i.score, dir, path }),
+                    crate::quick_search::Target::Path { path, dir } => Some(Hit {
+                        score: i.score,
+                        dir,
+                        path,
+                        from_everything: i.origin == rf_win::everything::SearchHitOrigin::EverythingIpc,
+                    }),
                     _ => None,
                 })
                 .collect();
@@ -369,9 +383,9 @@ mod tests {
     #[test]
     fn a_reply_survives_the_wire_with_every_state_and_odd_paths() {
         let hits = vec![
-            Hit { score: 812, dir: false, path: PathBuf::from(r"C:\Users\Özgür\Belgeler\rapor 2026.docx") },
-            Hit { score: -3, dir: true, path: PathBuf::from(r"D:\Proje\Çalışma Klasörü") },
-            Hit { score: 5, dir: false, path: PathBuf::from("C:\\tab\there\\and\\back\\slash") },
+            Hit { score: 812, dir: false, path: PathBuf::from(r"C:\Users\Özgür\Belgeler\rapor 2026.docx"), from_everything: false },
+            Hit { score: -3, dir: true, path: PathBuf::from(r"D:\Proje\Çalışma Klasörü"), from_everything: true },
+            Hit { score: 5, dir: false, path: PathBuf::from("C:\\tab\there\\and\\back\\slash"), from_everything: false },
         ];
         for index in [Index::Ready, Index::Building, Index::Off] {
             let r = Reply { id: 42, index, hits: hits.clone() };
@@ -407,12 +421,12 @@ mod tests {
     #[test]
     fn a_path_too_long_for_the_pipe_is_left_out_not_sent() {
         let long = format!("C:\\{}", "x".repeat(MAX_PATH_CHARS + 10));
-        let r = Reply { id: 1, index: Index::Ready, hits: vec![Hit { score: 1, dir: false, path: long.into() }, Hit { score: 2, dir: false, path: "C:\\ok".into() }] };
+        let r = Reply { id: 1, index: Index::Ready, hits: vec![Hit { score: 1, dir: false, path: long.into(), from_everything: false }, Hit { score: 2, dir: false, path: "C:\\ok".into(), from_everything: false }] };
         let back = decode_reply(&encode_reply(&r)).unwrap();
         assert_eq!(back.hits.len(), 1);
         assert_eq!(back.hits[0].path, PathBuf::from("C:\\ok"));
         // seven full-size hits stay far below the 64 KB the pipe reader takes
-        let seven = Reply { id: 1, index: Index::Ready, hits: (0..7).map(|i| Hit { score: i, dir: false, path: format!("C:\\{}", "ç".repeat(MAX_PATH_CHARS - 10)).into() }).collect() };
+        let seven = Reply { id: 1, index: Index::Ready, hits: (0..7).map(|i| Hit { score: i, dir: false, path: format!("C:\\{}", "ç".repeat(MAX_PATH_CHARS - 10)).into(), from_everything: false }).collect() };
         assert!(encode_reply(&seven).len() < 64 * 1024);
     }
 
@@ -421,7 +435,7 @@ mod tests {
         let mut reply = Reply {
             id: u64::MAX,
             index: Index::Building,
-            hits: (0..60).rev().map(|score| Hit { score, dir: false, path: format!("C:\\files\\item-{score}").into() }).collect(),
+            hits: (0..60).rev().map(|score| Hit { score, dir: false, path: format!("C:\\files\\item-{score}").into(), from_everything: false }).collect(),
         };
         assert_eq!(decode_reply(&encode_reply(&reply)), Some(reply.clone()));
 
@@ -506,7 +520,7 @@ mod tests {
         }
         let got = main_rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
         assert_eq!(decode_request(&got), Some(r));
-        let reply = Reply { id: 9, index: Index::Ready, hits: vec![Hit { score: 700, dir: true, path: r"C:\Çalışma".into() }] };
+        let reply = Reply { id: 9, index: Index::Ready, hits: vec![Hit { score: 700, dir: true, path: r"C:\Çalışma".into(), from_everything: false }] };
         while !rf_win::single_instance::send_to(&dock_app, &encode_reply(&reply)) {
             assert!(t.elapsed().as_secs() < 5, "the dock pipe never came up");
             std::thread::sleep(std::time::Duration::from_millis(5));

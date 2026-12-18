@@ -104,6 +104,11 @@ pub fn item_of(h: &crate::search_pipe::Hit) -> Item {
         detail: h.path.parent().map(|d| d.display().to_string()).unwrap_or_default(),
         section: Section::Files,
         score: h.score,
+        origin: if h.from_everything {
+            rf_win::everything::SearchHitOrigin::EverythingIpc
+        } else {
+            rf_win::everything::SearchHitOrigin::Native
+        },
     }
 }
 
@@ -134,7 +139,14 @@ mod tests {
     use super::*;
 
     fn item(section: Section, target: Target, title: &str) -> Item {
-        Item { target, title: title.into(), detail: String::new(), section, score: 0 }
+        Item {
+            target,
+            title: title.into(),
+            detail: String::new(),
+            section,
+            score: 0,
+            origin: rf_win::everything::SearchHitOrigin::Native,
+        }
     }
 
     fn app(name: &str) -> Item {
@@ -265,7 +277,12 @@ mod tests {
 
     #[test]
     fn a_piped_hit_becomes_a_file_row_with_its_folder_under_the_name() {
-        let h = crate::search_pipe::Hit { score: 640, dir: true, path: r"C:\Users\Özgür\Belgeler\Çalışma".into() };
+        let h = crate::search_pipe::Hit {
+            score: 640,
+            dir: true,
+            path: r"C:\Users\Özgür\Belgeler\Çalışma".into(),
+            from_everything: false,
+        };
         let i = item_of(&h);
         assert_eq!(i.title, "Çalışma");
         assert_eq!(i.detail, r"C:\Users\Özgür\Belgeler");
