@@ -1158,6 +1158,8 @@ impl FolderView {
             None => e.name.to_string(),
         };
         let sel_end = if e.is_dir() { name.len() } else { e.stem_len().min(name.len()) };
+        // the box holds the name in the isolate the row shows it in (issue 3527)
+        let (name, name_at) = crate::rtl::edit_text(&name);
         let (input, sub) = if self.uses_multiline_rename() {
             let inp = cx.new(|cx| {
                 TextareaState::new(window, cx)
@@ -1166,7 +1168,10 @@ impl FolderView {
                     .default_value(name)
             });
             let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => crate::folder_view::sanitize_textarea_newlines(state, window, cx),
+                InputEvent::Change => {
+                    crate::folder_view::sanitize_textarea_newlines(state, window, cx);
+                    crate::rtl::keep_edit_isolate(state, window, cx);
+                }
                 InputEvent::PressEnter { .. } => this.commit_rename(window, cx),
                 // (not while the box's own right-click menu has the keyboard: text_menu.rs, as in multi_rename.rs)
                 InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_rename(window, cx),
@@ -1175,7 +1180,8 @@ impl FolderView {
             (RenameInput::Multi(inp), sub)
         } else {
             let inp = cx.new(|cx| InputState::new(window, cx).default_value(name));
-            let sub = cx.subscribe_in(&inp, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            let sub = cx.subscribe_in(&inp, window, |this, state, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => crate::rtl::keep_edit_isolate(state, window, cx),
                 InputEvent::PressEnter { .. } => this.commit_rename(window, cx),
                 // (not while the box's own right-click menu has the keyboard: text_menu.rs, as in multi_rename.rs)
                 InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_rename(window, cx),
@@ -1184,7 +1190,7 @@ impl FolderView {
             (RenameInput::Single(inp), sub)
         };
         input.focus(window, cx);
-        input.set_selected_range(0..sel_end, cx);
+        input.set_selected_range(name_at..name_at + sel_end, cx);
         self.set_renaming(Some((ei, input)), Some(sub));
         cx.notify();
     }
@@ -1228,7 +1234,7 @@ impl FolderView {
             return false;
         }
         let Some((ei, input)) = self.renaming.take() else { return false };
-        let typed = crate::folder_view::strip_rename_newlines(&input.value(cx)).trim().to_string();
+        let typed = crate::rtl::strip_edit_marks(&crate::folder_view::strip_rename_newlines(&input.value(cx))).trim().to_string();
         // characters Windows does not allow: tidied rather than refused, so that what was typed is not lost (issue 370)
         let typed = if cx.global::<crate::settings::Settings>().fix_name_characters { rf_core::rename::tidy_name(&typed) } else { typed };
         let new_name = match self.hidden_extension(ei, cx) {

@@ -37,6 +37,39 @@ pub fn display_text(text: &str) -> String {
     }
 }
 
+/// The text a rename box holds for `name` and the byte offset of the name inside it. The box holds the same isolate the
+/// committed row shows the name in (issue 3527).
+pub fn edit_text(name: &str) -> (String, usize) {
+    let shown = display_text(name);
+    let offset = if shown.len() > name.len() && shown.starts_with('\u{2067}') { '\u{2067}'.len_utf8() } else { 0 };
+    (shown, offset)
+}
+
+/// `text` from a rename box with the isolate marks of [`edit_text`] taken out. The marks guide the layout only.
+/// They must never reach the file name itself.
+pub fn strip_edit_marks(text: &str) -> String {
+    text.chars().filter(|c| !matches!(c, '\u{2066}' | '\u{2067}' | '\u{2069}')).collect()
+}
+
+/// Puts the isolate of [`edit_text`] back around a rename box text that an edit left without it (issue 3527).
+pub fn keep_edit_isolate<M: InputModeKind>(state: &Entity<InputBaseState<M>>, window: &mut Window, cx: &mut App) {
+    let val = state.read(cx).value();
+    let plain = strip_edit_marks(&val);
+    let (shown, offset) = edit_text(&plain);
+    if shown == val.to_string() {
+        return;
+    }
+    let range = state.read(cx).selected_range();
+    let reversed = state.read(cx).is_selection_reversed();
+    let had = if val.starts_with('\u{2067}') { '\u{2067}'.len_utf8() } else { 0 };
+    let at = |i: usize| (i + offset).saturating_sub(had).min(shown.len());
+    let range = at(range.start)..at(range.end);
+    state.update(cx, |s, cx| {
+        s.set_value(shown, window, cx);
+        s.set_selected_range_with_direction(range, reversed, cx);
+    });
+}
+
 /// Ensures every line of an RTL UI string begins with `\u{200F}` (`RLM`, strong `BidiClass::R`)
 /// so `rf-gpui`'s `unicode_bidi::get_base_direction` always selects DirectWrite
 /// `DWRITE_READING_DIRECTION_RIGHT_TO_LEFT`, even when a line begins with an embedded Latin
@@ -604,6 +637,17 @@ mod tests {
         assert_eq!(display_text("\u{2067}سلام\u{2069}"), "\u{2067}سلام\u{2069}");
         assert_eq!(display_text("Folder سلام"), "Folder سلام");
         assert_eq!(display_text("123 سلام"), "\u{2067}123 سلام\u{2069}");
+    }
+
+    #[test]
+    fn a_rename_box_holds_the_row_isolate_and_gives_the_name_back() {
+        let (shown, offset) = edit_text("سلام.mp4");
+        assert_eq!(shown, "\u{2067}سلام.mp4\u{2069}");
+        assert_eq!(offset, 3);
+        assert_eq!(strip_edit_marks(&shown), "سلام.mp4");
+        let (shown, offset) = edit_text("clip.mp4");
+        assert_eq!((shown.as_str(), offset), ("clip.mp4", 0));
+        assert_eq!(strip_edit_marks(&shown), "clip.mp4");
     }
 
     #[test]
