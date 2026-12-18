@@ -70,11 +70,15 @@ impl Lang {
         }
     }
 
-    /// Every language offered: Turkish, English, then the locale files, by name. Right-to-left
-    /// languages are left out until GPUI lays text out right to left (they draw reversed now).
+    /// Every language offered: Turkish, English, then the locale files, by name. Arabic (`ar`)
+    /// is unlocked with Community Enhanced RTL shaping; other RTL locales remain gated until
+    /// their full locale pass.
     pub fn all() -> Vec<Lang> {
         let mut v = vec![Lang::Tr, Lang::En];
-        let mut others: Vec<Lang> = (0..LOCALES.len() as u16).map(Lang::Other).filter(|l| !l.is_rtl()).collect();
+        let mut others: Vec<Lang> = (0..LOCALES.len() as u16)
+            .map(Lang::Other)
+            .filter(|l| !l.is_rtl() || l.code() == "ar")
+            .collect();
         others.sort_by_key(|l| l.native_name().to_lowercase());
         v.extend(others);
         v
@@ -82,7 +86,7 @@ impl Lang {
 }
 
 impl Lang {
-    fn is_rtl(self) -> bool {
+    pub fn is_rtl(self) -> bool {
         RTL.contains(&self.code())
     }
 }
@@ -161,8 +165,8 @@ fn match_tag(tag: &str) -> Lang {
     match lang {
         "tr" => return Lang::Tr,
         "en" if lower != "en-gb" => return Lang::En,
-        // right to left: English until GPUI can draw it
-        "ar" | "he" | "iw" | "fa" => return Lang::En,
+        // non-Arabic RTL locales remain English until verified
+        "he" | "iw" | "fa" => return Lang::En,
         _ => {}
     }
     let pick = |code: &str| LOCALES.iter().position(|l| l.0.eq_ignore_ascii_case(code)).map(|i| Lang::Other(i as u16));
@@ -276,6 +280,10 @@ pub fn active() -> Lang {
 
 pub fn is_tr() -> bool {
     active() == Lang::Tr
+}
+
+pub fn is_rtl_active() -> bool {
+    active().is_rtl()
 }
 
 static EN: LazyLock<HashMap<&'static str, &'static str>> =
@@ -430,7 +438,12 @@ fn counted(n: usize, tr: &str, one: &str, other: &str, en_one: &str, en_other: &
         Lang::Tr | Lang::System => tr.replace("{n}", &n.to_string()),
         _ => {
             let fallback = if n == 1 { en_one } else { en_other };
-            template(if n == 1 { one } else { other }).unwrap_or(fallback).replace("{n}", &n.to_string())
+            let out = template(if n == 1 { one } else { other }).unwrap_or(fallback).replace("{n}", &n.to_string());
+            if crate::rtl::has_rtl(&out) {
+                format!("\u{200F}\u{2067}{out}\u{2069}")
+            } else {
+                out
+            }
         }
     }
 }
@@ -483,9 +496,11 @@ mod tests {
         for l in Lang::all() {
             assert_eq!(Lang::from_code(l.code()), l);
             assert!(!l.native_name().is_empty());
-            assert!(!l.is_rtl());
+            assert!(!l.is_rtl() || l.code() == "ar");
         }
-        assert_eq!(match_tag("ar-SA"), Lang::En);
+        assert_eq!(match_tag("ar-SA").code(), "ar");
+        assert_eq!(match_tag("ar-EG").code(), "ar");
+        assert_eq!(match_tag("he-IL"), Lang::En);
         if let Some(i) = LOCALES.iter().position(|l| l.0 == "de-DE") {
             assert_eq!(match_tag("de-AT"), Lang::Other(i as u16));
         }

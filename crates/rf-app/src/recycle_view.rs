@@ -116,6 +116,7 @@ pub struct RecycleView {
     column_resize: Option<ResizeColumn>,
     /// The search box (made at the first draw: it needs the window).
     search: Option<Entity<InputState>>,
+    search_lang: Option<crate::i18n::Lang>,
     _search_sub: Option<Subscription>,
     activity: Activity,
     incomplete: bool,
@@ -260,6 +261,7 @@ impl RecycleView {
             column_scroll: ScrollHandle::new(),
             column_resize: None,
             search: None,
+            search_lang: None,
             _search_sub: None,
             activity: Activity::default(),
             incomplete: false,
@@ -446,8 +448,16 @@ impl RecycleView {
     /// The search box over the list, made at the first ask (it needs the window): by the page, or by the command bar over it, which is
     /// drawn before the page.
     pub(crate) fn search_box(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        let active_lang = crate::i18n::active();
         match &self.search {
-            Some(s) => s.clone(),
+            Some(s) => {
+                let s = s.clone();
+                if self.search_lang != Some(active_lang) {
+                    self.search_lang = Some(active_lang);
+                    s.update(cx, |st, cx| st.set_placeholder(t!("Kutuda ara"), window, cx));
+                }
+                s
+            }
             None => {
                 let s = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Kutuda ara")));
                 self._search_sub = Some(cx.subscribe(&s, |this, _, ev: &InputEvent, cx| {
@@ -457,6 +467,7 @@ impl RecycleView {
                     }
                 }));
                 self.search = Some(s.clone());
+                self.search_lang = Some(active_lang);
                 s
             }
         }

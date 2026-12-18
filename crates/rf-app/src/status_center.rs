@@ -1475,7 +1475,7 @@ fn render_names(names: &[String], p: &Palette) -> AnyElement {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis() // adds "..." for long names
-                        .child(crate::rtl::display_text(n)),
+                        .child(crate::rtl::display_filename(n)),
                 ),
         );
     }
@@ -2430,7 +2430,11 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette, cx: &App) -> AnyEleme
         }
         OpPhase::Done => (t!("Tamamlandı").to_string(), p.accent, L::CircleCheck),
         OpPhase::Cancelled => (t!("İptal edildi").to_string(), p.text_secondary, L::CircleSlash),
-        OpPhase::Failed(e) => (format!("{} {}", t!("Hata:"), crate::i18n::td(e)), p.danger, L::CircleAlert),
+        OpPhase::Failed(e) => (
+            crate::rtl::format_mixed_rtl_message(&format!("{} {}", t!("Hata:"), crate::i18n::td(e))),
+            p.danger,
+            L::CircleAlert,
+        ),
     };
     let icon_color = match &op.phase {
         OpPhase::Running => p.accent,

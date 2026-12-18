@@ -1046,7 +1046,16 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, s
     } else {
         s
     };
-    let mut out: Vec<AnyElement> = vec![div().pb_1().text_sm().text_color(p.text_secondary).child(intro()).into_any_element()];
+    let intro_text = intro();
+    let mut out: Vec<AnyElement> = vec![if crate::rtl::has_rtl(intro_text) {
+        div()
+            .w_full()
+            .pb_1()
+            .child(crate::settings_view::rtl_multiline_block("dock-intro", intro_text, 14.0, 21.0, p.text_secondary))
+            .into_any_element()
+    } else {
+        div().pb_1().text_sm().text_color(p.text_secondary).child(intro_text).into_any_element()
+    }];
     let mut size_slider = size_slider;
     let mut side_card = side_card;
     let mut opacity_slider = opacity_slider;
@@ -1206,7 +1215,17 @@ fn held_off_card(p: &Palette, s: &Settings) -> Option<AnyElement> {
 static HOW_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn note_line(p: &Palette, text: impl Into<SharedString>, warning: bool) -> Div {
-    div().pl(px(50.)).pr_4().pb_3().text_xs().text_color(if warning { p.danger } else { p.text_secondary }).child(text.into())
+    let text: SharedString = text.into();
+    let color = if warning { p.danger } else { p.text_secondary };
+    if crate::rtl::has_rtl(&text) {
+        return div()
+            .w_full()
+            .pl_4()
+            .pr(px(50.))
+            .pb_3()
+            .child(crate::settings_view::rtl_multiline_block(&format!("dock-note-{}", crate::i18n::key_id(&text)), &text, 12.0, 18.0, color));
+    }
+    div().pl(px(50.)).pr_4().pb_3().text_xs().text_color(color).child(text)
 }
 
 fn apps_where_choices() -> Vec<(DockAppsWhere, String)> {

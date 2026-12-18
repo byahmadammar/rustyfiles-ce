@@ -9,15 +9,214 @@ use gpui_kit::{
 use unicode_bidi::{BidiClass, BidiInfo, Level, bidi_class};
 use unicode_segmentation::UnicodeSegmentation;
 
-pub fn display_text(text: &str) -> String {
-    if text.starts_with('\u{2067}') && text.ends_with('\u{2069}') {
-        return text.to_owned();
-    }
-    if first_strong_is_rtl(text) {
-        format!("\u{2067}{text}\u{2069}")
+pub fn has_bidi_override(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{202A}'..='\u{202E}'))
+}
+
+pub fn sanitize_bidi_overrides(text: &str) -> std::borrow::Cow<'_, str> {
+    if has_bidi_override(text) {
+        std::borrow::Cow::Owned(
+            text.chars()
+                .filter(|c| !matches!(*c, '\u{202A}'..='\u{202E}'))
+                .collect(),
+        )
     } else {
-        text.to_owned()
+        std::borrow::Cow::Borrowed(text)
     }
+}
+
+pub fn display_text(text: &str) -> String {
+    let clean = sanitize_bidi_overrides(text);
+    if clean.starts_with('\u{2067}') && clean.ends_with('\u{2069}') {
+        return clean.into_owned();
+    }
+    if first_strong_is_rtl(&clean) {
+        format!("\u{2067}{clean}\u{2069}")
+    } else {
+        clean.into_owned()
+    }
+}
+
+/// Ensures every line of an RTL UI string begins with `\u{200F}` (`RLM`, strong `BidiClass::R`)
+/// so `rf-gpui`'s `unicode_bidi::get_base_direction` always selects DirectWrite
+/// `DWRITE_READING_DIRECTION_RIGHT_TO_LEFT`, even when a line begins with an embedded Latin
+/// product/technical term like `"Windows"`, `"Dock"`, or `"Everything"`.
+pub fn rtl_paragraph(text: &str) -> String {
+    let clean = sanitize_bidi_overrides(text);
+    if clean.is_empty() || !has_rtl(&clean) {
+        return clean.into_owned();
+    }
+    clean
+        .split('\n')
+        .map(|line| {
+            if line.is_empty() || line.starts_with('\u{200F}') {
+                line.to_string()
+            } else {
+                format!("\u{200F}{line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Word-wraps an RTL paragraph into logical top-to-bottom lines where every line fits within
+/// `avail_width` and begins with `\u{200F}` (`RLM`). Because each line fits `<= avail_width`,
+/// `rf-gpui`'s `LineLayout::wrap` never slices a single long DirectWrite RTL line by visual `x`
+/// (avoiding backwards multi-line row order and clipped sentence heads).
+pub fn wrap_rtl_lines(text: &str, avail_width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let clean = sanitize_bidi_overrides(text);
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    let avail = avail_width.max(1.0);
+    let mut out = Vec::new();
+    for para in clean.split('\n') {
+        let trimmed = para.trim();
+        if trimmed.is_empty() {
+            out.push(String::new());
+            continue;
+        }
+        let words: Vec<&str> = trimmed.split_whitespace().collect();
+        let mut current = String::new();
+        for word in words {
+            if current.is_empty() {
+                current.push_str(word);
+                continue;
+            }
+            let candidate = format!("{current} {word}");
+            let shaped = format!("\u{200F}{candidate}");
+            if measure(&shaped) <= avail {
+                current = candidate;
+            } else {
+                out.push(format!("\u{200F}{current}"));
+                current.clear();
+                current.push_str(word);
+            }
+        }
+        if !current.is_empty() {
+            out.push(format!("\u{200F}{current}"));
+        }
+    }
+    out
+}
+
+/// Formats mixed Arabic + technical Latin messages (such as
+/// `"تعذّرت قراءة عنصر من tar: invalid gzip header"`) by isolating each `": "`-delimited clause
+/// in its own directional isolate (`RLI...PDI` for clauses with RTL letters, `LRI...PDI` for
+/// pure-LTR technical details) inside an `\u{200F}` RTL paragraph. This prevents UAX #9 Rule N1
+/// from fusing a trailing Latin noun in the Arabic clause (`"tar"`) across `": "` into the
+/// technical English error tail (`"invalid gzip header"`).
+pub fn format_mixed_rtl_message(text: &str) -> String {
+    let clean = sanitize_bidi_overrides(text);
+    if !has_rtl(&clean) {
+        return clean.into_owned();
+    }
+    clean
+        .split('\n')
+        .map(|line| {
+            if !has_rtl(line) {
+                return line.to_string();
+            }
+            if line.contains(": ") {
+                let parts: Vec<String> = line
+                    .split(": ")
+                    .map(|seg| {
+                        let s = seg.trim_matches(['\u{200E}', '\u{200F}', '\u{2066}', '\u{2067}', '\u{2069}']);
+                        if has_rtl(s) {
+                            format!("\u{2067}{s}\u{2069}")
+                        } else {
+                            format!("\u{2066}{s}\u{2069}")
+                        }
+                    })
+                    .collect();
+                format!("\u{200F}{}", parts.join(": "))
+            } else if line.starts_with('\u{200F}') {
+                line.to_string()
+            } else {
+                format!("\u{200F}{line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Formats a localized drive label (e.g. `("قرص محلي", 'C')`) so the Arabic label renders in RTL
+/// while `(C:)` stays isolated in LTR (`\u{2066}(C:)\u{2069}`), never flipping parentheses/colon
+/// to `(:C)`.
+pub fn drive_display_label(kind: &str, letter: char) -> String {
+    let clean = sanitize_bidi_overrides(kind);
+    if has_rtl(&clean) {
+        format!("\u{200F}{clean} \u{2066}({letter}:)\u{2069}")
+    } else {
+        format!("{clean} ({letter}:)")
+    }
+}
+
+fn is_rtl_char(c: char) -> bool {
+    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
+}
+
+fn is_combining_mark(c: char) -> bool {
+    bidi_class(c) == BidiClass::NSM
+}
+
+fn split_filename_ext(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(i) if i > 0 && name.len() - i <= 16 && !name[i..].contains(' ') && !has_rtl(&name[i..]) => {
+            (&name[..i], &name[i..])
+        }
+        _ => (name, ""),
+    }
+}
+
+/// Formats file and folder names containing RTL characters so:
+/// 1. Explicit BiDi spoofing overrides (`U+202A..=U+202E`) are stripped.
+/// 2. Pure/RTL-framed folder names without a file extension keep natural `\u{200F}` RTL reading order.
+/// 3. Filenames with an extension or trailing version/numeric suffix (e.g.
+///    `"تقرير_الأمان_2026.txt"`, `"وثيقة_تصميم_v1.2.2_Final.pdf"`, `"ملخص_المشروع.md"`) isolate
+///    the RTL stem phrase in `\u{2067}...\u{2069}` inside `\u{200E}` identifier flow, keeping
+///    multi-word Arabic stems in true RTL order while locking `_2026.txt` / `_v1.2.2_Final.pdf`
+///    and the `.ext` dot at the trailing end without dot-flipping (`txt.2026`) or buried `.pdf_`.
+pub fn display_filename(name: &str) -> String {
+    let clean = sanitize_bidi_overrides(name);
+    if !has_rtl(&clean) {
+        return clean.into_owned();
+    }
+    let trimmed = clean.trim_matches(['\u{200E}', '\u{200F}', '\u{2066}', '\u{2067}', '\u{2069}']);
+    if !has_rtl(trimmed) {
+        return trimmed.to_string();
+    }
+    let (stem, ext) = split_filename_ext(trimmed);
+    let mut first_rtl: Option<usize> = None;
+    let mut last_rtl_end: Option<usize> = None;
+    let mut chars = stem.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if is_rtl_char(ch) {
+            if first_rtl.is_none() {
+                first_rtl = Some(idx);
+            }
+            let mut end = idx + ch.len_utf8();
+            while let Some(&(next_idx, next_ch)) = chars.peek() {
+                if is_combining_mark(next_ch) {
+                    end = next_idx + next_ch.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            last_rtl_end = Some(end);
+        }
+    }
+    let (Some(start), Some(end)) = (first_rtl, last_rtl_end) else {
+        return clean.into_owned();
+    };
+    if ext.is_empty() && start == 0 && end == stem.len() {
+        return format!("\u{200F}{stem}");
+    }
+    let prefix = &stem[..start];
+    let rtl_core = &stem[start..end];
+    let suffix = &stem[end..];
+    format!("\u{200E}{prefix}\u{2067}{rtl_core}\u{2069}{suffix}{ext}")
 }
 
 /// The drive card capacity line with its free word between the two sizes. The line opens with the free size and its Latin unit is the first strong character. A plain line is then laid out left to right and the Arabic free word pulls the number and unit pairs apart. Each pair keeps its own left to right isolate here. The whole line takes a right to left isolate when the free word needs one so it reads in Arabic order. (issue 2588)
@@ -459,5 +658,78 @@ mod tests {
             move_selection(text, 0..2, 2, false, VisualDirection::Left, false).unwrap();
         assert_eq!(collapsed, 2..2);
         assert!(!reversed);
+    }
+
+    fn visual_string(text: &str) -> String {
+        let base = match unicode_bidi::get_base_direction(text) {
+            unicode_bidi::Direction::Rtl => Level::rtl(),
+            _ => Level::ltr(),
+        };
+        let bidi = BidiInfo::new(text, Some(base));
+        let para = &bidi.paragraphs[0];
+        let line = para.range.clone();
+        bidi.reorder_line(para, line)
+            .chars()
+            .filter(|c| !matches!(*c, '\u{200E}' | '\u{200F}' | '\u{2066}' | '\u{2067}' | '\u{2068}' | '\u{2069}'))
+            .collect()
+    }
+
+    #[test]
+    fn stage3_rtl_paragraphs_and_wrapped_lines_keep_rtl_base_direction_and_logical_row_order() {
+        let title = rtl_paragraph("استخدام سطح مكتب Windows الخاص");
+        assert_eq!(unicode_bidi::get_base_direction(title.as_str()), unicode_bidi::Direction::Rtl);
+        let vis_title = visual_string(&title);
+        let windows_pos = vis_title.find("Windows").unwrap();
+        // In RTL visual order (left-to-right), "الخاص" stands to the LEFT of "Windows", and
+        // "استخدام سطح مكتب" stands to the RIGHT of "Windows".
+        assert!(windows_pos > 0 && windows_pos + "Windows".len() < vis_title.len(), "{vis_title}");
+
+        let desc = "أثناء تشغيل Dock، لا يرسم rustyfiles سطح مكتب خاصًا به: يبقى سطح مكتب Windows وأيقوناته كما هي.";
+        let lines = wrap_rtl_lines(desc, 38.0, |s| s.chars().count() as f32);
+        assert!(lines.len() >= 3, "{lines:?}");
+        assert!(lines[0].contains("أثناء تشغيل Dock"));
+        assert!(lines.last().unwrap().contains("كما هي."));
+        for l in &lines {
+            assert_eq!(
+                unicode_bidi::get_base_direction(l.as_str()),
+                unicode_bidi::Direction::Rtl,
+                "every wrapped RTL line must trigger DirectWrite RTL base direction: {l:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn stage3_mixed_arabic_tar_error_and_drive_label_do_not_flip_clauses() {
+        let err = format_mixed_rtl_message("تعذّرت قراءة عنصر من tar: invalid gzip header");
+        assert_eq!(unicode_bidi::get_base_direction(err.as_str()), unicode_bidi::Direction::Rtl);
+        let vis_err = visual_string(&err);
+        // Technical English tail stays intact at the left; "tar" stays adjacent to the Arabic clause on the right of ": ",
+        // never glued onto the far-left edge ahead of "invalid gzip header"!
+        assert!(
+            vis_err.starts_with("invalid gzip header :tar "),
+            "expected technical detail on left and 'tar' attached to Arabic preposition on right, got: {vis_err:?}"
+        );
+
+        let drive = drive_display_label("قرص محلي", 'C');
+        assert_eq!(unicode_bidi::get_base_direction(drive.as_str()), unicode_bidi::Direction::Rtl);
+        let vis_drive = visual_string(&drive);
+        assert!(vis_drive.starts_with("(C:) "), "expected unflipped (C:) on left of RTL drive label, got: {vis_drive:?}");
+    }
+
+    #[test]
+    fn stage3_mixed_filenames_keep_arabic_phrase_rtl_and_lock_extension_at_end() {
+        let f1 = display_filename("تقرير_الأمان_2026.txt");
+        assert_eq!(f1, "\u{200E}\u{2067}تقرير_الأمان\u{2069}_2026.txt");
+        let vis1 = visual_string(&f1);
+        assert!(vis1.ends_with("_2026.txt"), "extension must never flip to txt.2026: {vis1:?}");
+
+        let f2 = display_filename("وثيقة_تصميم_v1.2.2_Final.pdf");
+        assert_eq!(f2, "\u{200E}\u{2067}وثيقة_تصميم\u{2069}_v1.2.2_Final.pdf");
+        let vis2 = visual_string(&f2);
+        assert!(vis2.ends_with("_v1.2.2_Final.pdf"), ".pdf must stay at trailing end, never buried in middle: {vis2:?}");
+
+        let spoofed = "invoice_\u{202E}fdp.exe";
+        assert!(has_bidi_override(spoofed));
+        assert_eq!(display_filename(spoofed), "invoice_fdp.exe");
     }
 }

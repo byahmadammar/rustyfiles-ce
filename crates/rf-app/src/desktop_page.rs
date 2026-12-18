@@ -231,15 +231,41 @@ pub(crate) fn grouped(all: &[Entry]) -> Vec<(Section, Vec<Entry>)> {
 
 /// The page: the intro, the lines that say whose is whose, then the sections.
 pub(crate) fn page(p: &Palette, s: &Settings) -> Vec<AnyElement> {
-    let text = |t: &'static str| div().pb_1().text_sm().text_color(p.text_secondary).child(t).into_any_element();
-    let mut out: Vec<AnyElement> = vec![text(intro()), text(parts::desktop_comes_with_the_dock()), text(whose_line()), text(layout_line())];
+    let text = |key: &str, t: &'static str| {
+        if crate::rtl::has_rtl(t) {
+            div()
+                .w_full()
+                .pb_1()
+                .child(crate::settings_view::rtl_multiline_block(key, t, 14.0, 21.0, p.text_secondary))
+                .into_any_element()
+        } else {
+            div().pb_1().text_sm().text_color(p.text_secondary).child(t).into_any_element()
+        }
+    };
+    let mut out: Vec<AnyElement> = vec![
+        text("desktop-intro-0", intro()),
+        text("desktop-intro-1", parts::desktop_comes_with_the_dock()),
+        text("desktop-intro-2", whose_line()),
+        text("desktop-intro-3", layout_line()),
+    ];
     for (sec, rows) in grouped(&entries()) {
         out.push(section(p, sec.title()));
         for e in rows {
             out.push(row(p, s, &e));
         }
         if sec == Section::Icons && !parts::runs(s, Part::Desktop) {
-            out.push(div().pt_1().text_xs().text_color(p.text_secondary).child(kept_line()).into_any_element());
+            let kl = kept_line();
+            if crate::rtl::has_rtl(kl) {
+                out.push(
+                    div()
+                        .w_full()
+                        .pt_1()
+                        .child(crate::settings_view::rtl_multiline_block("desktop-kept", kl, 12.0, 18.0, p.text_secondary))
+                        .into_any_element(),
+                );
+            } else {
+                out.push(div().pt_1().text_xs().text_color(p.text_secondary).child(kl).into_any_element());
+            }
         }
     }
     out

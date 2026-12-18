@@ -105,9 +105,9 @@ pub fn drive_name(d: &Drive) -> String {
             DriveKind::Optical => crate::t!("DVD Sürücü"),
             _ => crate::t!("Yerel Disk"),
         };
-        format!("{kind} ({}:)", d.letter)
+        crate::rtl::drive_display_label(kind, d.letter)
     } else {
-        d.display_name()
+        crate::rtl::drive_display_label(&d.label, d.letter)
     }
 }
 

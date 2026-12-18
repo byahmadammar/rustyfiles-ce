@@ -447,7 +447,7 @@ impl Preview {
                     .w_full()
                     .gap_3()
                     .items_baseline()
-                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(crate::rtl::display_text(&e.name)))
+                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(crate::rtl::display_filename(&e.name)))
                     .child(div().text_sm().text_color(p.text_secondary).child(facts.join(" · "))),
             )
             .into_any_element()
@@ -1215,7 +1215,7 @@ fn render_extra_sized(p: &Palette, x: &Extra, tall: bool) -> AnyElement {
                     .items_center()
                     .text_xs()
                     .child(Icon::new(if *dir { L::Folder } else { L::File }).size(px(12.)).text_color(p.text_secondary))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::rtl::display_text(&name)))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::rtl::display_filename(&name)))
                     .children((!*dir).then(|| div().text_color(p.text_tertiary).child(format::size(*size))))
             });
             v_flex()
@@ -1446,7 +1446,7 @@ impl Preview {
                 div()
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(crate::rtl::display_text(&e.name)),
+                    .child(crate::rtl::display_filename(&e.name)),
             );
 
         if let Some((tp, text)) = &self.text {

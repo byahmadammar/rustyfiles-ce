@@ -94,6 +94,8 @@ struct Ui {
     open: HashSet<&'static str>,
     /// The search box above the pages (made at the first draw: it needs a window).
     search: Option<Entity<gpui_kit::component::input::InputState>>,
+    /// Language active when `search` placeholder was last set, so live language switches update it immediately.
+    search_lang: Option<Lang>,
     /// One focus handle per HyperGlass slider (made at the first draw, kept so the arrow keys have something to be focused on).
     hg_focus: Vec<FocusHandle>,
     /// How wide the Settings pane was at its last paint, logical px (0: not painted yet). The list of pages is drawn as a strip of
@@ -116,7 +118,7 @@ pub(crate) fn nav_is_strip(pane_w: f32) -> bool {
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), query_now: String::new(), result_for: None, open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
+        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), query_now: String::new(), result_for: None, open: HashSet::new(), search: None, search_lang: None, hg_focus: Vec::new(), pane_w: 0.0 });
     }
     cx.global_mut::<Ui>()
 }
@@ -163,8 +165,89 @@ thread_local! {
     /// Whether each long description fits whole in two lines at its last drawn width, per Settings view (two windows can show a
     /// page at two widths) and per title.
     static DESC_FITS: std::cell::RefCell<std::collections::HashMap<(Option<EntityId>, String), bool>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    /// Cached DirectWrite-measured word-wrapped RTL lines `(width_px, source_text, wrapped_lines)` per Settings view and key.
+    static RTL_WRAPPED: std::cell::RefCell<std::collections::HashMap<(Option<EntityId>, String), (f32, String, Vec<String>)>> = std::cell::RefCell::new(std::collections::HashMap::new());
     /// The view whose Settings page is being built (set by every [`render`]), for the keys of `DESC_FITS`.
     static DESC_OWNER: std::cell::Cell<Option<EntityId>> = const { std::cell::Cell::new(None) };
+}
+
+/// Renders a single- or multi-line RTL text block by measuring its exact container width with a
+/// layout `canvas` probe and word-wrapping logical words via DirectWrite `shape_line` into
+/// `\u{200F}`-prefixed right-aligned lines (`each <= bounds.size.width`). This avoids `rf-gpui`
+/// `LineLayout::wrap` visual-`x` backwards slicing (`#3462`) and guarantees RTL paragraph base
+/// direction even when a continuation line begins with `"Windows"` or `"Dock"`.
+pub(crate) fn rtl_multiline_block(key: &str, text: &str, font_px: f32, line_h: f32, color: Hsla) -> AnyElement {
+    if collecting() {
+        return div().into_any_element();
+    }
+    let lookup_key = (DESC_OWNER.with(|o| o.get()), key.to_string());
+    let probe_key = lookup_key.clone();
+    let owned_text = text.to_string();
+    let measured_text = owned_text.clone();
+    let lines = RTL_WRAPPED
+        .with(|cache| {
+            cache
+                .borrow()
+                .get(&lookup_key)
+                .filter(|(_, prev_text, _)| prev_text == &owned_text)
+                .map(|(_, _, lines)| lines.clone())
+        })
+        .unwrap_or_else(|| {
+            let approx_char_w = (font_px * 0.58).max(6.5);
+            crate::rtl::wrap_rtl_lines(&owned_text, 540.0, |s| s.chars().count() as f32 * approx_char_w)
+        });
+    let probe = canvas(
+        move |bounds, window, _| {
+            let avail_w = (f32::from(bounds.size.width) - 4.0).max(120.0);
+            if f32::from(bounds.size.width) <= 40.0 {
+                return;
+            }
+            let up_to_date = RTL_WRAPPED.with(|cache| {
+                cache
+                    .borrow()
+                    .get(&probe_key)
+                    .is_some_and(|(w, prev_text, _)| (w - avail_w).abs() <= 2.0 && prev_text == &measured_text)
+            });
+            if up_to_date {
+                return;
+            }
+            let style = window.text_style();
+            let size = px(font_px);
+            let wrapped = crate::rtl::wrap_rtl_lines(&measured_text, avail_w, |cand| {
+                let s = SharedString::from(cand.to_string());
+                let run = style.to_run(s.len());
+                f32::from(window.text_system().shape_line(s, size, &[run], None).width)
+            });
+            let changed = RTL_WRAPPED.with(|cache| {
+                let mut map = cache.borrow_mut();
+                let differs = map.get(&probe_key).map(|(_, _, prev)| prev != &wrapped).unwrap_or(true);
+                map.insert(probe_key.clone(), (avail_w, measured_text.clone(), wrapped));
+                differs
+            });
+            if changed {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full();
+    v_flex()
+        .w_full()
+        .relative()
+        .items_end()
+        .text_size(px(font_px))
+        .line_height(px(line_h))
+        .text_color(color)
+        .child(probe)
+        .children(lines.into_iter().map(|line| {
+            if line.is_empty() {
+                div().h(px(line_h * 0.5)).w_full()
+            } else {
+                div().w_full().text_right().whitespace_nowrap().overflow_hidden().child(line)
+            }
+        }))
+        .into_any_element()
 }
 
 /// A description this long or shorter is shown whole; a longer one is cut between `DESC_CUT_FROM` and here (the user, 2026-12-07:
@@ -233,6 +316,9 @@ fn selectable(id: String, text: &str) -> AnyElement {
 /// A setting's description: whole when short or when it fits in two lines, else cut (`desc_cut`) with "More" after it, which opens
 /// or closes the rest. A setting a search result was picked for shows its description whole.
 fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
+    if crate::rtl::has_rtl(&desc) {
+        return rtl_multiline_block(&format!("desc-{title}"), &desc, 12.0, 18.0, p.text_secondary);
+    }
     let text = div().text_xs().text_color(p.text_secondary);
     let Some(at) = desc_cut(&desc).filter(|_| !never_cut(title)) else {
         return text.child(selectable(format!("desc-text-{title}"), &desc)).into_any_element();
@@ -882,6 +968,10 @@ pub(crate) fn beside(control: AnyElement) -> Div {
     h_flex().flex_shrink_0().max_w_full().ml_auto().child(control)
 }
 
+fn beside_rtl(control: AnyElement) -> Div {
+    h_flex().flex_shrink_0().max_w_full().mr_auto().child(control)
+}
+
 pub(crate) fn card_body(p: &Palette, icon: L, title: SharedString, desc: Option<SharedString>, control: Option<AnyElement>) -> Div {
     card_body_marked(p, icon, title, false, desc, control)
 }
@@ -890,6 +980,46 @@ pub(crate) fn card_body(p: &Palette, icon: L, title: SharedString, desc: Option<
 pub(crate) fn card_body_marked(p: &Palette, icon: L, title: SharedString, experimental: bool, desc: Option<SharedString>, control: Option<AnyElement>) -> Div {
     note_setting(&title, desc.as_deref());
     let marked = title.clone();
+    if crate::i18n::is_rtl_active() {
+        let rtl_title: SharedString = crate::rtl::rtl_paragraph(&title).into();
+        let row = h_flex()
+            .min_h(px(64.))
+            .px_4()
+            .py_3()
+            .gap_x_4()
+            .gap_y_2()
+            .items_center()
+            .flex_wrap()
+            .children(control.map(beside_rtl))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(px(WORDS_MIN + 34.))
+                    .gap_4()
+                    .items_center()
+                    .justify_end()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .items_end()
+                            .text_right()
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .items_center()
+                                    .justify_end()
+                                    .when(experimental, |r| r.child(experimental_pill(p)))
+                                    .child(div().text_sm().text_right().child(rtl_title)),
+                            )
+                            .children(desc.map(|d| desc_view(p, &title, d))),
+                    )
+                    .child(Icon::new(icon).size(px(18.)).flex_shrink_0().text_color(p.text)),
+            );
+        return found_mark(&marked, p, row);
+    }
     let row = h_flex()
         .min_h(px(64.))
         .px_4()
@@ -1088,6 +1218,28 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
 /// A child row inside an expander (no icon, indented like Files).
 pub(crate) fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     note_setting(title, desc);
+    if crate::i18n::is_rtl_active() {
+        let row = h_flex()
+            .min_h(px(48.))
+            .pl_4()
+            .pr(px(56.))
+            .py_2()
+            .gap_x_4()
+            .gap_y_2()
+            .items_center()
+            .flex_wrap()
+            .child(beside_rtl(control))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(px(WORDS_MIN))
+                    .items_end()
+                    .text_right()
+                    .child(div().w_full().text_sm().text_right().child(crate::rtl::rtl_paragraph(title)))
+                    .children(desc.map(|d| desc_view(p, title, d.to_string().into()))),
+            );
+        return found_mark(title, p, row).into_any_element();
+    }
     let row = h_flex()
         .min_h(px(48.))
         .pl(px(56.))
@@ -1112,6 +1264,29 @@ pub(crate) fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElem
 /// actual toolbar icon to the left of its name").
 fn sub_icon(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     note_setting(title, desc);
+    if crate::i18n::is_rtl_active() {
+        let row = h_flex()
+            .min_h(px(48.))
+            .pl_4()
+            .pr(px(30.))
+            .py_2()
+            .gap_x_4()
+            .gap_y_2()
+            .items_center()
+            .flex_wrap()
+            .child(beside_rtl(control))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(px(WORDS_MIN))
+                    .items_end()
+                    .text_right()
+                    .child(div().w_full().text_sm().text_right().child(crate::rtl::rtl_paragraph(title)))
+                    .children(desc.map(|d| desc_view(p, title, d.to_string().into()))),
+            )
+            .child(div().w(px(16.)).flex_shrink_0().child(Icon::new(icon).size(px(16.)).text_color(p.text_secondary)));
+        return found_mark(title, p, row).into_any_element();
+    }
     let row = h_flex()
         .min_h(px(48.))
         .pl(px(30.))
@@ -1176,6 +1351,18 @@ pub(crate) fn section(p: &Palette, title: &str) -> AnyElement {
     if CURRENT_PART.with(|c| c.get()).is_some_and(|sub| heading_repeats(title, crate::i18n::t(nav::info(sub).shown_name()))) {
         return div().into_any_element();
     }
+    if crate::i18n::is_rtl_active() {
+        return div()
+            .w_full()
+            .pt_5()
+            .pb_1()
+            .text_sm()
+            .text_right()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text)
+            .child(crate::rtl::rtl_paragraph(title))
+            .into_any_element();
+    }
     div().pt_5().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()).into_any_element()
 }
 
@@ -1209,8 +1396,15 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         crate::addons_page::ensure_search(window, cx);
     }
     let s = cx.global::<Settings>().clone();
+    let active_lang = crate::i18n::active();
     let search = match ui(cx).search.clone() {
-        Some(e) => e,
+        Some(e) => {
+            if ui(cx).search_lang != Some(active_lang) {
+                ui(cx).search_lang = Some(active_lang);
+                e.update(cx, |s, cx| s.set_placeholder(t!("Ayarlarda ara"), window, cx));
+            }
+            e
+        }
         None => {
             let e = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Ayarlarda ara")));
             // typing redraws the page (the box is not part of a view of its own)
@@ -1224,7 +1418,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                 }
             })
             .detach();
-            ui(cx).search = Some(e.clone());
+            let u = ui(cx);
+            u.search = Some(e.clone());
+            u.search_lang = Some(active_lang);
             e
         }
     };
@@ -1234,8 +1430,19 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
     let strip = nav_is_strip(ui(cx).pane_w);
     // (scrolls: the 13 entries need more than the 420 px the window may be as low as)
     let mut nav = v_flex().id("settings-nav").w(px(if strip { NAV_STRIP_W } else { NAV_W })).flex_shrink_0().h_full().overflow_y_scroll().px_3().pt_5().gap_0p5();
+    let rtl_ui = crate::i18n::is_rtl_active();
     if !strip {
-        nav = nav.child(div().px_2().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Ayarlar"))).child(
+        nav = nav
+            .child(
+                div()
+                    .px_2()
+                    .pb_3()
+                    .text_xl()
+                    .when(rtl_ui, |d| d.w_full().text_right())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(crate::rtl::rtl_paragraph(t!("Ayarlar"))),
+            )
+            .child(
             h_flex()
                 .h(px(32.))
                 .mb_2()
@@ -1430,7 +1637,14 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             .pb_8()
                             .gap_2()
                             .children(path)
-                            .child(div().pb_2().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(
+                                div()
+                                    .pb_2()
+                                    .text_xl()
+                                    .when(rtl_ui, |d| d.w_full().text_right())
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(crate::rtl::rtl_paragraph(&title)),
+                            )
                             .children(body),
                     ),
                 )
@@ -1610,8 +1824,10 @@ fn path_text(sub: Sub) -> String {
 
 /// The path above a sub-page's title: its category's name, a click away from the category's cards.
 fn path_row(p: &Palette, cat: Cat, cat_name: &str) -> AnyElement {
+    let rtl_ui = crate::i18n::is_rtl_active();
     h_flex()
         .id("settings-path")
+        .when(rtl_ui, |d| d.w_full().justify_end())
         .gap_1()
         .items_center()
         .text_sm()
@@ -1622,8 +1838,11 @@ fn path_row(p: &Palette, cat: Cat, cat_name: &str) -> AnyElement {
             open_place(Place::cat(cat), cx);
             window.refresh();
         })
-        .child(Icon::new(L::ChevronLeft).size(px(14.)))
-        .child(cat_name.to_string())
+        .when(!rtl_ui, |d| d.child(Icon::new(L::ChevronLeft).size(px(14.))).child(cat_name.to_string()))
+        .when(rtl_ui, |d| {
+            d.child(crate::rtl::rtl_paragraph(cat_name))
+                .child(Icon::new(L::ChevronRight).size(px(14.)))
+        })
         .into_any_element()
 }
 
@@ -1632,6 +1851,7 @@ fn sub_card(p: &Palette, i: usize, info: &'static nav::SubInfo) -> AnyElement {
     let sub = info.sub;
     let name = crate::i18n::t(info.shown_name());
     let title = if experimental_sub(sub) { format!("{name} ({})", t!("deneysel")) } else { name.to_string() };
+    let arrow = if crate::i18n::is_rtl_active() { L::ChevronLeft } else { L::ChevronRight };
     shell(p)
         .id(("settings-sub", i))
         .cursor_pointer()
@@ -1645,7 +1865,7 @@ fn sub_card(p: &Palette, i: usize, info: &'static nav::SubInfo) -> AnyElement {
             info.icon,
             title.into(),
             Some(crate::i18n::t(info.blurb).into()),
-            Some(Icon::new(L::ChevronRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
+            Some(Icon::new(arrow).size(px(14.)).text_color(p.text_secondary).into_any_element()),
         ))
         .into_any_element()
 }

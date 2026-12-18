@@ -43,6 +43,7 @@ struct State {
     themes_loading: bool,
     /// The search box over the themes (made by [`ensure_search`]: an input needs a window) and what it was last read as.
     theme_search: Option<Entity<InputState>>,
+    theme_search_lang: Option<crate::i18n::Lang>,
     theme_query: String,
     theme_filter: ThemeFilter,
     /// How many of the matches are on the page (a store of hundreds of themes shows [`THEMES_AT_FIRST`], then more on a click).
@@ -97,13 +98,20 @@ fn matching_themes(list: &[ThemeInfo], hay: &[String], query: &str, filter: Them
 
 /// The search box of the themes, made on first need (called by the settings page, which has the window).
 pub fn ensure_search(window: &mut Window, cx: &mut App) {
-    if state(cx).theme_search.is_some() {
+    let active_lang = crate::i18n::active();
+    if let Some(existing) = state(cx).theme_search.clone() {
+        if state(cx).theme_search_lang != Some(active_lang) {
+            state(cx).theme_search_lang = Some(active_lang);
+            existing.update(cx, |s, cx| s.set_placeholder(t!("Tema ara"), window, cx));
+        }
         return;
     }
     let e = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Tema ara")));
     // typing redraws the page (the box is not part of a view of its own)
     cx.observe(&e, |_, cx| cx.refresh_windows()).detach();
-    state(cx).theme_search = Some(e);
+    let st = state(cx);
+    st.theme_search = Some(e);
+    st.theme_search_lang = Some(active_lang);
 }
 
 impl Global for State {}
@@ -1420,11 +1428,17 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         }
         return out;
     }
+    let intro_text = t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.");
     let mut out: Vec<AnyElement> = vec![
         v_flex()
+            .w_full()
             .pb_1()
             // (the page's title, "Eklenti mağazası", is the Settings shell's own)
-            .child(div().max_w(px(640.)).text_sm().text_color(p.text_secondary).child(t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.")))
+            .child(if crate::rtl::has_rtl(intro_text) {
+                crate::settings_view::rtl_multiline_block("addons-intro", intro_text, 14.0, 21.0, p.text_secondary)
+            } else {
+                div().max_w(px(640.)).text_sm().text_color(p.text_secondary).child(intro_text).into_any_element()
+            })
             .into_any_element(),
     ];
     if !state(cx).catalog_requested_by_user {

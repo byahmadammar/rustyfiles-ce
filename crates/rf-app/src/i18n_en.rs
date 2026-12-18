@@ -3482,5 +3482,20 @@ pub const EN: &[(&str, &str)] = &[
     // Restart and shut down without asking first (issue 3196)
     ("Yeniden başlat ve kapat sormadan çalışsın", "Restart and shut down without asking first"),
     ("Başlat panelinin ya da Dock menüsünün güç menüsünde Yeniden başlat ya da Kapat seçilince onay adımı atlanır", "Skip the confirmation step when choosing Restart or Shut down in the power menu of the Start panel or Dock menu"),
+    // Community Enhanced Everything IPC & Search fallback UX
+    ("Arama motoru", "Search engine"),
+    ("Automatic uses Everything when available and falls back to RustyFiles Native Search", "Automatic uses Everything when available and falls back to RustyFiles Native Search"),
+    ("Bu klasör", "This folder"),
+    ("Bu sürücü", "This drive"),
+    ("Tüm sürücüler", "All drives"),
+    ("Everything · Hazır", "Everything · Ready"),
+    ("Everything'de aranıyor…", "Searching Everything…"),
+    ("Everything veritabanı henüz hazır değil", "Everything database is still loading"),
+    ("Everything çalışmıyor", "Everything is not running"),
+    ("Bu konum Everything dizininde değil", "This location is not indexed in Everything"),
+    ("Everything araması başarısız oldu", "Everything search failed"),
+    ("Everything kapalı", "Everything offline"),
+    ("Yerel arama", "Native Search"),
+    ("Yerel arama (yedek)", "Native Fallback"),
 ];
 

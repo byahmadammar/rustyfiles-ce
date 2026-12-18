@@ -485,11 +485,18 @@ fn archive_destination(choice: crate::settings::ArchiveOpen, is_dir: bool) -> cr
 /// A folder, a name without an extension, a name that is only an extension, a long "extension" (a dot in a sentence) and a
 /// right-to-left name are not split. Pure.
 fn split_for_ellipsis(name: &str, is_dir: bool) -> (&str, &str) {
-    if is_dir || crate::rtl::has_rtl(name) {
+    if is_dir {
         return (name, "");
     }
     match name.rfind('.') {
-        Some(i) if i > 0 && name.len() - i <= 16 && !name[i..].contains(' ') => (&name[..i], &name[i..]),
+        Some(i)
+            if i > 0
+                && name.len() - i <= 16
+                && !name[i..].contains(' ')
+                && !crate::rtl::has_rtl(&name[i..]) =>
+        {
+            (&name[..i], &name[i..])
+        }
         _ => (name, ""),
     }
 }
@@ -2757,7 +2764,7 @@ impl FolderView {
                     .whitespace_nowrap()
                     .when(dim, |d| d.opacity(0.6))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                    .child(crate::rtl::display_text(&self.row_label(e, ext, self.renamed.as_ref())))
+                    .child(crate::rtl::display_filename(&self.row_label(e, ext, self.renamed.as_ref())))
                     .into_any_element(),
             };
             out.push(
@@ -2765,7 +2772,7 @@ impl FolderView {
                     .id(("crow", vi))
                     // as a Details row (see `render_rows`)
                     .role(Role::ListBoxOption)
-                    .aria_label(crate::rtl::display_text(&self.row_label(e, ext, self.renamed.as_ref())))
+                    .aria_label(crate::rtl::display_filename(&self.row_label(e, ext, self.renamed.as_ref())))
                     .when(a11y, |d| d.aria_description(a11y_item_description(e, None)))
                     .aria_selected(selected)
                     .when(self.cursor == Some(vi), |d| d.aria_active_descendant())
@@ -6476,12 +6483,12 @@ impl FolderView {
             None if crate::rtl::has_rtl(&e.name) => div()
                 .w_full()
                 .text_size(list_text)
-                .line_height(px(self.name_line))
+                .line_height(px(self.name_line.max(20.0)))
                 .text_center()
                 .when(dim, |d| d.opacity(0.6))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
                 .children(rtl_grid_lines(&self.row_label(e, ext_display, renamed.as_ref()), tile_w - px(12.), window).into_iter().map(|line| {
-                    div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().child(crate::rtl::display_text(&line))
+                    div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().child(crate::rtl::display_filename(&line))
                 }))
                 .into_any_element(),
             None => div()
@@ -6495,7 +6502,7 @@ impl FolderView {
                 .text_ellipsis()
                 .when(dim, |d| d.opacity(0.6))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                .child(crate::rtl::display_text(&self.row_label(e, ext_display, renamed.as_ref())))
+                .child(crate::rtl::display_filename(&self.row_label(e, ext_display, renamed.as_ref())))
                 .into_any_element(),
         };
         let facts = (style == GridStyle::Cards).then(|| {
@@ -6513,7 +6520,7 @@ impl FolderView {
             .then(|| if e.is_dir() { card_dir_size.clone() } else { Some(format::size(e.size)) })
             .flatten()
             .map(|s| div().w_full().text_xs().line_height(px(self.name_line)).text_center().text_color(p.text_tertiary).whitespace_nowrap().child(s));
-        let name_text = crate::rtl::display_text(&self.row_label(e, ext_display, renamed.as_ref()));
+        let name_text = crate::rtl::display_filename(&self.row_label(e, ext_display, renamed.as_ref()));
         // the mark of a compared split tab (Shift+F2) in the cell's own space, beside the name: in a corner it covered the name or
         // the picture (issue 1889). Only a Photos picture, which fills its whole cell, keeps it in the corner (see `finish_cell`).
         let mark = g.compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi));
@@ -6621,8 +6628,11 @@ impl FolderView {
                         .whitespace_nowrap()
                         .when(dim, |d| d.opacity(0.6))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(crate::rtl::display_text(stem)))
+                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(crate::rtl::display_filename(stem)))
                         .when(!ext.is_empty(), |d| d.child(div().flex_shrink_0().child(ext.to_string())))
+                        .when(crate::rtl::has_bidi_override(&e.name), |d| {
+                            d.child(div().ml_1().px_1().rounded(px(3.)).text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.danger).child("[!BiDi]"))
+                        })
                 })
                 .children(mark),
         }
@@ -6703,7 +6713,7 @@ impl FolderView {
         let a11y = {
             let e = &self.entries[ei as usize];
             let ext = ExtDisplay::from_settings(cx.global::<crate::settings::Settings>());
-            (crate::rtl::display_text(&self.row_label(e, ext, self.renamed.as_ref())), g.a11y.then(|| a11y_item_description(e, None)))
+            (crate::rtl::display_filename(&self.row_label(e, ext, self.renamed.as_ref())), g.a11y.then(|| a11y_item_description(e, None)))
         };
         self.finish_cell(base, vi, ei, part, g, corner_check, true, renaming_here, a11y, cx).flex_shrink_0()
     }
@@ -9608,7 +9618,8 @@ impl FolderView {
             let cat = parent.as_deref().map_or_else(|| icons::category(e), |d| self.images.update(cx, |c, cx| c.entry_category(d, e, cx)));
             // (hidden, a cloud file not on this PC, or cut: issue 201)
             let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
-            let name: SharedString = crate::rtl::display_text(&self.row_label(e, ext, renamed.as_ref())).into();
+            let has_bidi_spoof = crate::rtl::has_bidi_override(&e.name);
+            let name: SharedString = crate::rtl::display_filename(&self.row_label(e, ext, renamed.as_ref())).into();
             let shell_icon = parent.and_then(|d| self.images.update(cx, |c, cx| c.icon(&d, e, cx)));
             let overlay = self.overlay_of(ei, px(16.), cx);
             let e = &self.entries[ei as usize];
@@ -9909,6 +9920,16 @@ impl FolderView {
                             Self::name_target(d, vi, ei, true, hover_select, hand, cx)
                         } else { d.into_any_element() }))
                         .child(name_el)
+                        .children(has_bidi_spoof.then(|| {
+                            div()
+                                .flex_shrink_0()
+                                .px_1()
+                                .rounded(px(3.))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.danger)
+                                .child("[!BiDi]")
+                        }))
                         // encrypted: an archive member that needs a password, or an EFS file
                         .children((e.attrs & rf_core::attrs::ENCRYPTED != 0).then(|| Icon::new(L::Lock).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
                         .children(tag_dots)
@@ -11089,7 +11110,7 @@ impl FolderView {
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_text(&name)))
+                                    .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_filename(&name)))
                                     .child(div().text_xs().text_color(p.text_secondary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(shown_target)),
                             ),
                     )
@@ -11701,6 +11722,8 @@ mod tile_tests {
         assert_eq!(split(".gitignore", false), (".gitignore", ""));
         assert_eq!(split("backup.2024", true), ("backup.2024", ""), "a folder");
         assert_eq!(split("Notes. And more words here", false), ("Notes. And more words here", ""), "a dot in a sentence");
+        assert_eq!(split("تقرير_الأمان_2026.txt", false), ("تقرير_الأمان_2026", ".txt"));
+        assert_eq!(split("وثيقة_تصميم_v1.2.2_Final.pdf", false), ("وثيقة_تصميم_v1.2.2_Final", ".pdf"));
     }
 
     /// A tile's picture is asked for at the pixels its box has on the screen when that is more than the size step's own, and at
@@ -12219,7 +12242,7 @@ fn static_column(
                                 Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
                                 None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, pal.dark), is_dir),
                             })
-                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_text(&shown_name(e, ext))))
+                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_filename(&shown_name(e, ext))))
                             .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
                             // the press is the row's: the list's background under the columns took it as a click on nothing and
                             // cleared the selection, which took this column away before the button came up, and the click was lost
@@ -12428,15 +12451,18 @@ fn same_root(root: &Path, path: &Path) -> bool {
 }
 
 fn empty_state(p: &Palette, icon: L, title: String, sub: &'static str) -> impl IntoElement {
+    let title = crate::rtl::format_mixed_rtl_message(&title);
+    let sub_text = crate::rtl::rtl_paragraph(sub);
     v_flex()
         .flex_1()
         .size_full()
         .items_center()
         .justify_center()
         .gap_2()
+        .px_6()
         .child(Icon::new(icon).size(px(40.)).text_color(p.text_tertiary))
-        .child(div().text_color(p.text_secondary).child(title))
-        .when(!sub.is_empty(), |d| d.child(div().text_xs().text_color(p.text_tertiary).child(sub)))
+        .child(div().text_center().text_color(p.text_secondary).child(title))
+        .when(!sub.is_empty(), |d| d.child(div().text_xs().text_center().text_color(p.text_tertiary).child(sub_text)))
 }
 
 /// Inline rename: how far the edit box reaches left and right of the name (its border plus

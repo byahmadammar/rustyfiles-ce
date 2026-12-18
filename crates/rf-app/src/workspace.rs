@@ -859,6 +859,7 @@ pub struct Workspace {
     /// Generation counter & debounce task for non-blocking live search-as-you-type.
     live_search_gen: u64,
     _live_search_task: Option<Task<()>>,
+    placeholder_lang: Option<crate::i18n::Lang>,
     /// (dark, system appearance) last pushed to the window frame (see render).
     frame_dark: Option<(bool, WindowAppearance)>,
     /// Background material last applied to the window.
@@ -2327,6 +2328,7 @@ impl Workspace {
             search_origin: None,
             live_search_gen: 0,
             _live_search_task: None,
+            placeholder_lang: Some(crate::i18n::active()),
             frame_dark: None,
             applied_backdrop: None,
             backdrop_pref_seen: None,
@@ -7483,7 +7485,7 @@ impl Workspace {
                     .when(last, |d| d.font_weight(FontWeight::MEDIUM))
                     .when(!last, |d| d.text_color(p.text_secondary))
                     .hover(|s| s.bg(p.hover).text_color(p.text))
-                    .child(crate::rtl::display_text(&label))
+                    .child(crate::rtl::display_filename(&label))
                     .when_some(target.path().map(Path::to_path_buf), |d, dir| {
                         let (cue_dir, accent) = (dir.clone(), p.accent);
                         d.drag_over::<ExternalPaths>(move |s, _, _, cx| s.bg(crate::spring_load::cue(&cue_dir, drop_bg, accent, cx)))
@@ -9159,7 +9161,14 @@ fn format_selection_status(
     let mut s = crate::i18n::items_selected(sel);
     if !has_dir && sel_size > 0 {
         s.push_str(" · ");
-        s.push_str(&format::size(sel_size));
+        let sz = format::size(sel_size);
+        if crate::rtl::has_rtl(&s) {
+            s.push('\u{2066}');
+            s.push_str(&sz);
+            s.push('\u{2069}');
+        } else {
+            s.push_str(&sz);
+        }
     }
     let dur_text = sel_dur.and_then(|d| {
         let secs = format::duration_secs_from_100ns(d.total_100ns)?;
@@ -10599,6 +10608,19 @@ impl Render for Workspace {
         self.tab_lens = glass_on;
         self.tab_lens_claimed = false;
         self.plus_lens_claimed = false;
+        let active_lang = crate::i18n::active();
+        if self.placeholder_lang != Some(active_lang) {
+            self.placeholder_lang = Some(active_lang);
+            self.address.update(cx, |s, cx| s.set_placeholder(t!("Yol girin"), window, cx));
+            self.search.update(cx, |s, cx| {
+                s.set_placeholder(
+                    t!("Ada ya da *.pdf gibi bir kalıba göre arayın; Enter alt klasörlere de bakar"),
+                    window,
+                    cx,
+                )
+            });
+            self.filter_input.update(cx, |s, cx| s.set_placeholder(t!("Dosya adı"), window, cx));
+        }
         // The tabs stand in the column at the left (issue 1790): not in the small compact window, and not in an Open / Save
         // dialog, which keeps its one tab in its title bar. The other strip starts at the top of its list when the place changes.
         let vertical_tabs = cx.global::<crate::settings::Settings>().vertical_tabs && self.compact.is_none() && self.picker.is_none();
