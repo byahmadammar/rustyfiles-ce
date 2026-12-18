@@ -13,8 +13,10 @@ use windows::Win32::Security::Cryptography::{
     CryptMsgUpdate, CryptQueryObject, HCERTSTORE, PKCS7_SIGNER_INFO, CRYPT_TIMESTAMP_INFO, TIMESTAMP_INFO, szOID_RSA_signingTime,
 };
 use windows::Win32::Security::WinTrust::{
-    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE,
-    WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE, WinVerifyTrust,
+    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
+    WINTRUST_SIGNATURE_SETTINGS, WSS_VERIFY_SPECIFIC, WTD_CACHE_ONLY_URL_RETRIEVAL,
+    WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE,
+    WTD_STATEACTION_VERIFY, WTD_UI_NONE, WinVerifyTrust,
 };
 use windows::core::{PCSTR, PCWSTR};
 
@@ -30,6 +32,8 @@ pub struct Signature {
     pub digest: String,
     /// Countersignature (timestamp) time in Unix ms, if timestamped (RFC3161 or legacy).
     pub timestamp_ms: Option<i64>,
+    /// Per-signature `WinVerifyTrust` (`WSS_VERIFY_SPECIFIC`) verdict for this exact signer entry (`B02-05`).
+    pub verdict: Result<(), String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,8 +52,115 @@ impl Default for Signatures {
 
 impl Default for Signature {
     fn default() -> Self {
-        Signature { signer: String::new(), issuer: String::new(), digest: String::new(), timestamp_ms: None }
+        Signature {
+            signer: String::new(),
+            issuer: String::new(),
+            digest: String::new(),
+            timestamp_ms: None,
+            verdict: Err("signature entry has not been verified".into()),
+        }
     }
+}
+
+/// Structured rejection reason when checking that a single verified Authenticode signer entry
+/// simultaneously carries a valid trust verdict, a strong digest (`SHA-256+`), and an expected
+/// publisher identity (`B02-05`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrustedSignerReject {
+    FileVerdictFailed(String),
+    EmptySignerList,
+    WrongPublisher {
+        observed: Vec<String>,
+    },
+    WeakDigest {
+        signer: String,
+        digest: String,
+    },
+    EntryVerdictFailed {
+        signer: String,
+        detail: String,
+    },
+}
+
+impl std::fmt::Display for TrustedSignerReject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FileVerdictFailed(reason) => write!(f, "Authenticode file trust failed: {reason}"),
+            Self::EmptySignerList => write!(f, "Authenticode signature table is empty"),
+            Self::WrongPublisher { observed } => {
+                write!(f, "untrusted Authenticode signer(s): {observed:?}")
+            }
+            Self::WeakDigest { signer, digest } => {
+                write!(f, "signer '{signer}' uses weak digest '{digest}' (SHA-256+ required)")
+            }
+            Self::EntryVerdictFailed { signer, detail } => {
+                write!(f, "signer '{signer}' entry failed WinVerifyTrust: {detail}")
+            }
+        }
+    }
+}
+
+pub fn is_strong_authenticode_digest(digest: &str) -> bool {
+    matches!(digest, "sha256" | "sha384" | "sha512")
+}
+
+/// Verifies that `sigs.verdict` succeeded AND that **one single [`Signature`] entry** in `sigs.list`
+/// simultaneously satisfies all three conditions on that exact same entry (`B02-05`):
+/// 1. `signer_matches(&entry.signer)` is `true`,
+/// 2. `is_strong_authenticode_digest(&entry.digest)` is `true` (`sha256` / `sha384` / `sha512`), and
+/// 3. `entry.verdict` is `Ok(())` (per-index `WSS_VERIFY_SPECIFIC` `WinVerifyTrust` verdict).
+///
+/// Prevents mixed-entry confusion where an expected publisher appears only on a primary SHA-1
+/// signature while `"sha256"` comes from an unverified or differently-signed nested entry.
+pub fn verify_single_trusted_strong_signer<'a>(
+    sigs: &'a Signatures,
+    mut signer_matches: impl FnMut(&str) -> bool,
+) -> Result<&'a Signature, TrustedSignerReject> {
+    if let Err(ref err) = sigs.verdict {
+        return Err(TrustedSignerReject::FileVerdictFailed(err.clone()));
+    }
+    if sigs.list.is_empty() {
+        return Err(TrustedSignerReject::EmptySignerList);
+    }
+
+    let mut matched_publisher_weak: Option<(&str, &str)> = None;
+    let mut matched_publisher_bad_verdict: Option<(&str, &str)> = None;
+
+    for entry in &sigs.list {
+        if !signer_matches(&entry.signer) {
+            continue;
+        }
+        if !is_strong_authenticode_digest(&entry.digest) {
+            if matched_publisher_weak.is_none() {
+                matched_publisher_weak = Some((entry.signer.as_str(), entry.digest.as_str()));
+            }
+            continue;
+        }
+        match &entry.verdict {
+            Ok(()) => return Ok(entry),
+            Err(detail) => {
+                if matched_publisher_bad_verdict.is_none() {
+                    matched_publisher_bad_verdict = Some((entry.signer.as_str(), detail.as_str()));
+                }
+            }
+        }
+    }
+
+    if let Some((signer, detail)) = matched_publisher_bad_verdict {
+        return Err(TrustedSignerReject::EntryVerdictFailed {
+            signer: signer.to_string(),
+            detail: detail.to_string(),
+        });
+    }
+    if let Some((signer, digest)) = matched_publisher_weak {
+        return Err(TrustedSignerReject::WeakDigest {
+            signer: signer.to_string(),
+            digest: digest.to_string(),
+        });
+    }
+    Err(TrustedSignerReject::WrongPublisher {
+        observed: sigs.list.iter().map(|s| s.signer.clone()).collect(),
+    })
 }
 
 const ENCODING: u32 = 0x0001_0001; // X509_ASN_ENCODING | PKCS_7_ASN_ENCODING
@@ -285,9 +396,20 @@ unsafe fn with_message<T>(file: Option<&[u16]>, bytes: Option<&[u8]>, f: impl Fn
     }
 }
 
-/// WinVerifyTrust on the file, offline: cached revocation data only, no UI.
-fn verify(path: &[u16]) -> Result<(), String> {
-    let mut file = WINTRUST_FILE_INFO { cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32, pcwszFilePath: PCWSTR(path.as_ptr()), ..Default::default() };
+/// WinVerifyTrust on the file (or on a specific signature index via `WSS_VERIFY_SPECIFIC`),
+/// offline: cached revocation data only, no UI.
+fn verify_with_index(path: &[u16], specific_index: Option<u32>) -> Result<(), String> {
+    let mut file = WINTRUST_FILE_INFO {
+        cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(path.as_ptr()),
+        ..Default::default()
+    };
+    let mut sig_settings = WINTRUST_SIGNATURE_SETTINGS {
+        cbStruct: std::mem::size_of::<WINTRUST_SIGNATURE_SETTINGS>() as u32,
+        dwIndex: specific_index.unwrap_or(0),
+        dwFlags: WSS_VERIFY_SPECIFIC,
+        ..Default::default()
+    };
     let mut data = WINTRUST_DATA {
         cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
         dwUIChoice: WTD_UI_NONE,
@@ -296,6 +418,11 @@ fn verify(path: &[u16]) -> Result<(), String> {
         Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
         dwStateAction: WTD_STATEACTION_VERIFY,
         dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_REVOCATION_CHECK_NONE,
+        pSignatureSettings: if specific_index.is_some() {
+            &mut sig_settings
+        } else {
+            std::ptr::null_mut()
+        },
         ..Default::default()
     };
     let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
@@ -310,6 +437,10 @@ fn verify(path: &[u16]) -> Result<(), String> {
     verdict_text(hr)
 }
 
+fn verify(path: &[u16]) -> Result<(), String> {
+    verify_with_index(path, None)
+}
+
 /// None when the file carries no embedded signature (catalog-signed system files included:
 /// Explorer shows no tab for those either).
 pub fn read(path: &Path) -> Option<Signatures> {
@@ -321,7 +452,11 @@ pub fn read(path: &Path) -> Option<Signatures> {
             list.push(sig);
         }
     }
-    Some(Signatures { list, verdict: verify(&w) })
+    let file_verdict = verify(&w);
+    for (idx, sig) in list.iter_mut().enumerate() {
+        sig.verdict = verify_with_index(&w, Some(idx as u32));
+    }
+    Some(Signatures { list, verdict: file_verdict })
 }
 
 #[cfg(test)]
@@ -380,5 +515,53 @@ mod tests {
         if !checked {
             eprintln!("no embedded-signed candidate on this machine, skipped");
         }
+    }
+
+    #[test]
+    fn b02_05_single_trusted_strong_signer_rejects_split_metadata() {
+        let split = Signatures {
+            list: vec![
+                Signature {
+                    signer: "Trusted Publisher".into(),
+                    issuer: "CA".into(),
+                    digest: "sha1".into(),
+                    timestamp_ms: None,
+                    verdict: Ok(()),
+                },
+                Signature {
+                    signer: "Untrusted Nested".into(),
+                    issuer: "CA".into(),
+                    digest: "sha256".into(),
+                    timestamp_ms: None,
+                    verdict: Ok(()),
+                },
+            ],
+            verdict: Ok(()),
+        };
+        assert_eq!(
+            verify_single_trusted_strong_signer(&split, |s| s == "Trusted Publisher"),
+            Err(TrustedSignerReject::WeakDigest {
+                signer: "Trusted Publisher".into(),
+                digest: "sha1".into(),
+            })
+        );
+
+        let bad_entry_verdict = Signatures {
+            list: vec![Signature {
+                signer: "Trusted Publisher".into(),
+                issuer: "CA".into(),
+                digest: "sha256".into(),
+                timestamp_ms: None,
+                verdict: Err("the certificate is not trusted".into()),
+            }],
+            verdict: Ok(()),
+        };
+        assert_eq!(
+            verify_single_trusted_strong_signer(&bad_entry_verdict, |s| s == "Trusted Publisher"),
+            Err(TrustedSignerReject::EntryVerdictFailed {
+                signer: "Trusted Publisher".into(),
+                detail: "the certificate is not trusted".into(),
+            })
+        );
     }
 }

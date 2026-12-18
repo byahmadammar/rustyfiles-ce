@@ -1,4 +1,4 @@
-# Velopack 1.2.161, vendored with three changes
+# Velopack 1.2.161, vendored with two changes
 
 This is the `velopack` crate 1.2.161 from crates.io (MIT, https://github.com/velopack/velopack), used through
 `[patch.crates-io]` in the workspace's Cargo.toml.
@@ -15,4 +15,6 @@ The second change, in `src/manager.rs` (`download_and_apply_delta_updates`): eac
 passed on into the overall progress (0-70 %) instead of `None`. A single delta showed 0 % until it had arrived, minutes on a slow
 line (a Discord report: "stuck at 0% for ~10 minutes, then suddenly ready").
 
-The third change is also in `src/download.rs`. Requests say rustyfiles in the User-Agent header. A refused answer keeps the reason from its body instead of showing only the status code (rustyfiles issue 2240).
+The third change (Community Enhanced Edition security hardening), in `Cargo.toml` and `src/bundle.rs`:
+- Upgraded `zip` dependency from `8.6` (`8.6.0`) to `9.3` (`deflate-flate2-zlib-rs`, unifying with the workspace's patched `zip 9.9.0`) to eliminate `RUSTSEC-2026-0545..0548` / `RUSTSEC-2026-0429` / `GHSA-8hxf-qr8p-62x4`.
+- Hardened `BundleZip::extract_lib_contents_to_path`, `extract_stubs_to_dir`, and `.__symlink` target validation with `safe_join_under` and `validate_relative_symlink_target` to block Zip-Slip path traversal and escaping symlinks.

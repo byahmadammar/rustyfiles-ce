@@ -396,6 +396,22 @@ impl UpdateManager {
         UpdateInfo::new_delta(latest_remote.0.clone(), local_asset, remotes_greater_than_local)
     }
 
+    /// Resolves the on-disk `.nupkg` path inside `packages/` for `asset`, rejecting traversal or path separators.
+    pub fn package_path_for_asset(&self, asset: &VelopackAsset) -> Result<PathBuf, Error> {
+        let name = asset.FileName.trim();
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains('\\')
+            || name.contains(':')
+            || name == "."
+            || name == ".."
+            || name.contains("..")
+        {
+            return Err(Error::InvalidPackage(format!("Unsafe update asset filename: '{}'", asset.FileName)));
+        }
+        Ok(self.inner.locator.get_packages_dir().join(name))
+    }
+
     /// Downloads the specified updates to the local app packages directory. Progress is reported back to the caller via an optional Sender.
     /// This function will acquire a global update lock so may fail if there is already another update operation in progress.
     /// - If the update contains delta packages and the delta feature is enabled
@@ -404,15 +420,15 @@ impl UpdateManager {
     ///   packages, this method will fall back to downloading the full version of the update.
     pub fn download_updates(&self, update: &UpdateInfo, progress: Option<Sender<i16>>) -> Result<(), Error> {
         let _mutex = &self.inner.locator.try_get_exclusive_lock()?;
-        let name = &update.TargetFullRelease.FileName;
         let packages_dir = &self.inner.locator.get_packages_dir();
 
         fs::create_dir_all(packages_dir)?;
-        let final_target_file = packages_dir.join(name);
+        let final_target_file = self.package_path_for_asset(&update.TargetFullRelease)?;
         let partial_file = final_target_file.with_extension("partial");
 
         if final_target_file.exists() {
-            info!("Package already exists on disk, skipping download: '{:?}'", final_target_file);
+            info!("Package already exists on disk, verifying SHA-256 before reuse: '{:?}'", final_target_file);
+            self.verify_package_checksum(&final_target_file, &update.TargetFullRelease)?;
             return Ok(());
         }
 
@@ -553,30 +569,40 @@ impl UpdateManager {
         Ok(())
     }
 
-    fn verify_package_checksum(&self, file: &Path, asset: &VelopackAsset) -> Result<(), Error> {
+    /// Verifies package file size and strict 64-hex SHA-256 checksum (SHA-1 fallback is forbidden).
+    pub fn verify_package_checksum_strict(file: &Path, asset: &VelopackAsset) -> Result<(), Error> {
         let file_size = file.metadata()?.len();
         if file_size != asset.Size {
             error!("File size mismatch for file '{:?}': expected {}, got {}", file, asset.Size, file_size);
             return Err(Error::SizeInvalid(file.to_path_buf(), asset.Size, file_size));
         }
 
-        // SHA1 is required and should always be present in the remote feed.
-        // SHA256 is optional and only supported by newer clients, so if it's
-        // missing from the remote asset we fall back to verifying SHA1 only.
-        let (sha1, sha256) = misc::calculate_sha1_sha256(file)?;
-        if !asset.SHA256.is_empty() {
-            if !sha256.eq_ignore_ascii_case(&asset.SHA256) {
-                error!(
-                    "SHA256 checksum mismatch for file '{:?}': expected '{}', got '{}'",
-                    file, asset.SHA256, sha256
-                );
-                return Err(Error::ChecksumInvalid(file.to_path_buf(), asset.SHA256.clone(), sha256));
-            }
-        } else if !sha1.eq_ignore_ascii_case(&asset.SHA1) {
-            error!("SHA1 checksum mismatch for file '{:?}': expected '{}', got '{}'", file, asset.SHA1, sha1);
-            return Err(Error::ChecksumInvalid(file.to_path_buf(), asset.SHA1.clone(), sha1));
+        let expected_sha256 = asset.SHA256.trim();
+        if expected_sha256.len() != 64 || !expected_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            error!(
+                "Refusing update asset without valid 64-hex SHA256 digest for file '{:?}' (SHA-1 fallback disabled)",
+                file
+            );
+            return Err(Error::ChecksumInvalid(
+                file.to_path_buf(),
+                "64-hex SHA256 required".to_string(),
+                asset.SHA256.clone(),
+            ));
+        }
+
+        let (_sha1, sha256) = misc::calculate_sha1_sha256(file)?;
+        if !sha256.eq_ignore_ascii_case(expected_sha256) {
+            error!(
+                "SHA256 checksum mismatch for file '{:?}': expected '{}', got '{}'",
+                file, expected_sha256, sha256
+            );
+            return Err(Error::ChecksumInvalid(file.to_path_buf(), expected_sha256.to_string(), sha256));
         }
         Ok(())
+    }
+
+    fn verify_package_checksum(&self, file: &Path, asset: &VelopackAsset) -> Result<(), Error> {
+        Self::verify_package_checksum_strict(file, asset)
     }
 
     /// This will exit your app immediately, apply updates, and then relaunch the app.
@@ -645,7 +671,7 @@ impl UpdateManager {
         C: IntoIterator<Item = S>,
     {
         let to_apply = to_apply.as_ref();
-        let pkg_path = self.inner.locator.get_packages_dir().join(&to_apply.FileName);
+        let pkg_path = self.package_path_for_asset(to_apply)?;
 
         if !pkg_path.exists() {
             error!("Package does not exist on disk: '{:?}'", pkg_path);

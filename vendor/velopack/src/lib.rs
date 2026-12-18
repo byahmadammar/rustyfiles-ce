@@ -98,7 +98,9 @@ pub mod sources;
 
 #[cfg(target_os = "windows")]
 maybe_pub!(known_path, wide_strings);
-maybe_pub!(download, bundle, constants, lockfile, logging, misc, windows_channel_tag);
+#[allow(missing_docs)]
+pub mod bundle;
+maybe_pub!(download, constants, lockfile, logging, misc, windows_channel_tag);
 
 pub use download::{HttpHeader, HttpOptions};
 maybe_pub_os!(process, "process_win.rs", "process_unix.rs");
