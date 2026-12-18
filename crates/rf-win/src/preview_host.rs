@@ -291,13 +291,19 @@ pub fn handler_for(path: &Path) -> Option<GUID> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HostKind {
+    Media,
+    Handler,
+}
+
 struct Host {
     hwnd: HWND,
+    kind: HostKind,
     owner: isize,
     path: Option<PathBuf>,
     handler: Option<IPreviewHandler>,
-    /// Our own media player (Media Foundation's MFPlay) drawing into the same window, for
-    /// audio / video that have no preview handler.
+    /// Our own media player (Media Foundation's MFPlay) for audio / video that have no preview handler.
     player: Option<Player>,
 }
 
@@ -566,16 +572,7 @@ pub fn media_play_from(owner: isize, path: &Path, rect: Option<RECT>, start: Opt
     use windows::Win32::Media::MediaFoundation::{IMFPMediaPlayer, MFP_OPTION_NO_REMOTE_DESKTOP_OPTIMIZATION};
     use windows::Win32::UI::WindowsAndMessaging::SetTimer;
     use windows_core::Interface;
-    let Some(hwnd) = ensure_host_window() else { return };
-    // a shell preview handler shares the window: detach first, then unload it
-    let old = HOST.with(|h| h.borrow_mut().as_mut().and_then(|x| {
-        x.path = None;
-        x.handler.take()
-    }));
-    if old.is_some() {
-        unsafe { detach_window(hwnd) };
-        unload(old);
-    }
+    let Some(hwnd) = ensure_host_window(HostKind::Media) else { return };
     let same = HOST.with(|h| h.borrow().as_ref().is_some_and(|x| x.player.as_ref().is_some_and(|p| p.path == path)));
     if !same {
         stop_player();
@@ -785,7 +782,13 @@ unsafe fn detach_window(hwnd: HWND) {
 /// Ensures the preview STA's host popup exists, always created unowned and hidden so creation
 /// never synchronizes with the UI thread. Ownership is attached only after a preview finishes
 /// loading (issue 471).
-fn ensure_host_window() -> Option<HWND> {
+fn ensure_host_window(kind: HostKind) -> Option<HWND> {
+    // MFPlay's last frame can survive Shutdown and hide, then stretch over a PDF until its
+    // handler paints. Keep the window across files of one kind, never across renderers.
+    let old = HOST.with(|h| h.borrow_mut().take_if(|x| x.kind != kind));
+    if let Some(old) = old {
+        destroy_host(old);
+    }
     HOST.with(|h| {
         let mut h = h.borrow_mut();
         if let Some(host) = h.as_ref() {
@@ -821,7 +824,7 @@ fn ensure_host_window() -> Option<HWND> {
             // a playing video or a document in this popup lies over the glass window: while there is glass it must not be captured and
             // bent into it (and a video would keep the glass redrawing at its frame rate)
             crate::glass::exclude_from_capture(hwnd.0 as isize, true);
-            *h = Some(Host { hwnd, owner: 0, path: None, handler: None, player: None });
+            *h = Some(Host { hwnd, kind, owner: 0, path: None, handler: None, player: None });
             SHOWN.store(hwnd.0 as isize, Ordering::SeqCst);
             SHOWN_OWNER.store(0, Ordering::SeqCst);
             Some(hwnd)
@@ -946,8 +949,7 @@ pub fn show_gen(epoch: u64, owner: isize, path: &Path, rect: RECT, colors: &Colo
     if GEN.load(Ordering::SeqCst) != epoch || !is_window_alive(owner) || stopped_answering(path) {
         return false;
     }
-    let Some(hwnd) = ensure_host_window() else { return false };
-    stop_player();
+    let Some(hwnd) = ensure_host_window(HostKind::Handler) else { return false };
     let same = HOST.with(|h| h.borrow().as_ref().is_some_and(|x| x.owner == owner && x.path.as_deref() == Some(path) && x.handler.is_some()));
     if same {
         attach_and_position(hwnd, owner, rect);
@@ -1318,6 +1320,10 @@ pub fn owner_closed(owner: isize) {
         if h.as_ref().is_some_and(|x| x.owner == owner) { h.take() } else { None }
     });
     let Some(old) = old else { return };
+    destroy_host(old);
+}
+
+fn destroy_host(old: Host) {
     unsafe { detach_window(old.hwnd) };
     unload(old.handler);
     if let Some(p) = old.player {
@@ -1374,6 +1380,18 @@ mod mf_tests {
         assert_ne!(GEN.load(Ordering::SeqCst), epoch);
         // Stale generation exits immediately without requiring a real HWND or handler
         assert!(!show_gen(epoch, 0x1234, Path::new(r"C:\nonexistent.pdf"), RECT { left: 0, top: 0, right: 100, bottom: 100 }, &Colors { background: 0, text: 0 }));
+    }
+
+    #[test]
+    fn a_document_never_inherits_a_hidden_video_window() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let video = ensure_host_window(HostKind::Media).unwrap();
+        hide();
+        let document = ensure_host_window(HostKind::Handler).unwrap();
+        assert!(!is_window_alive(video.0 as isize));
+        assert_eq!(SHOWN.load(Ordering::SeqCst), document.0 as isize);
+        assert_eq!(ensure_host_window(HostKind::Handler), Some(document));
+        owner_closed(0);
     }
 
     #[test]
@@ -1497,7 +1515,7 @@ mod watch_tests {
     fn a_handler_window_that_stops_answering_is_put_away() {
         use windows::Win32::UI::WindowsAndMessaging::*;
         use windows::core::w;
-        let host = super::ensure_host_window().expect("host window");
+        let host = super::ensure_host_window(super::HostKind::Handler).expect("host window");
         let raw = host.0 as isize;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {

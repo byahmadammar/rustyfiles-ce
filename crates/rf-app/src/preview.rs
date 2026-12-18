@@ -237,6 +237,11 @@ fn pane_ask_px(e: &Entry, want: u32) -> u32 {
     if icons::has_own_icon(e) { want.min(256) } else { want }
 }
 
+fn hold_between_photos(shown: &Option<(PathBuf, Entry)>, next: &Option<(PathBuf, Entry)>) -> bool {
+    let photo = |(_, e): &(PathBuf, Entry)| icons::category(e) == Category::Image;
+    shown.as_ref().is_some_and(photo) && next.as_ref().is_some_and(photo)
+}
+
 /// What [`Preview::set_target`] does with the item the workspace now points at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TargetDecision {
@@ -329,7 +334,7 @@ impl Preview {
         match thumb {
             Some(im) => {
                 self.trace.shown();
-                self.last_thumb = Some(im.clone());
+                self.last_thumb = (icons::category(e) == Category::Image).then(|| im.clone());
                 Some(im)
             }
             None if wants && self.changed_at.elapsed() < HOLD => self.last_thumb.clone(),
@@ -966,13 +971,17 @@ impl Preview {
             }
             TargetDecision::New => {}
         }
+        // A video poster must not stand in for a document while its handler is being looked up.
+        if !hold_between_photos(&self.target, &target) {
+            self.last_thumb = None;
+        }
         self.target = target;
         self.changed_at = std::time::Instant::now();
         if let Some((_, e)) = &self.target {
             self.trace.selected(&e.ext, e.size);
         }
         // redraw once the hold is over: the icon then shows if the thumbnail still isn't there
-        self._hold_task = Some(cx.spawn(async move |this, cx| {
+        self._hold_task = self.last_thumb.as_ref().map(|_| cx.spawn(async move |this, cx| {
             cx.background_executor().timer(HOLD).await;
             let _ = this.update(cx, |_, cx| cx.notify());
         }));
@@ -1937,5 +1946,20 @@ mod tests {
         let other = Some((PathBuf::from(r"C:\media\other.mp4"), Entry::new("other.mp4", EntryKind::File, 4096, 100, 0, 0)));
         assert_eq!(target_decision(&same, &other), TargetDecision::New);
         assert_eq!(target_decision(&None, &None), TargetDecision::Same);
+    }
+
+    #[test]
+    fn only_a_photo_can_stand_in_for_the_next_photo() {
+        use std::path::PathBuf;
+        let file = |name: &str| Some((PathBuf::from(name), Entry::new(name, EntryKind::File, 64, 0, 0, 0)));
+        let video = file("clip.mp4");
+        let photo = file("one.jpg");
+        let pdf = file("page.pdf");
+        assert!(!super::hold_between_photos(&video, &pdf));
+        assert!(!super::hold_between_photos(&video, &photo));
+        assert!(!super::hold_between_photos(&photo, &video));
+        assert!(!super::hold_between_photos(&photo, &pdf));
+        assert!(!super::hold_between_photos(&photo, &None));
+        assert!(super::hold_between_photos(&photo, &file("two.png")));
     }
 }
