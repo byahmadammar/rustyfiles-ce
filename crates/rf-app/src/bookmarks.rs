@@ -89,8 +89,11 @@ pub(crate) fn save_to(path: &Path, list: &[Bookmark]) -> std::io::Result<()> {
     let text = serde_json::to_string_pretty(list).map_err(std::io::Error::other)?;
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Changes the bar's bookmarks, writes them to the file (off this thread) and draws the windows again.
@@ -99,7 +102,16 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Vec<Bookmark>)) {
     f(&mut list);
     cx.set_global(Bookmarks(list.clone()));
     if let Some(path) = file() {
+        // writes take turns, and a write that a newer change has already passed is skipped:
+        // two quick changes must not land in the wrong order and bring the older list back
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static LATEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mine = LATEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         std::thread::spawn(move || {
+            let _turn = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            if mine < LATEST.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
             if let Err(e) = save_to(&path, &list) {
                 log::warn!("bookmarks save: {e}");
             }
