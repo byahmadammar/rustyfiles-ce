@@ -1,67 +1,30 @@
-# Contributing to rustyfiles
+# Contributing to RustyFiles Community Enhanced
 
-Thanks for wanting to help! rustyfiles has had pull requests from more than thirty people in its
-first month; here is what makes yours easy to take.
+Thank you for your interest in reviewing or contributing to **RustyFiles Community Enhanced (`rustyfiles-ce`)**, an independent, unofficial community fork of [`gelenmedya/rustyfiles`](https://github.com/gelenmedya/rustyfiles) under the [MIT License](LICENSE).
 
-## Where to start
+---
 
-- **Bugs and requests:** [open an issue](https://github.com/gelenmedya/rustyfiles/issues/new/choose).
-  Ideas and questions go to [Discussions](https://github.com/gelenmedya/rustyfiles/discussions).
-- **Security problems:** never in public: see [SECURITY.md](SECURITY.md).
-- **Something to work on:** any open issue is fair game. If it is big, say in the issue that you
-  are on it, so two people don't build the same thing.
+## Core Engineering Principles
 
-## Building
+1. **Data Integrity & Least Privilege Over Cosmetic Features**
+   - File operations (`copy`, `move`, `replace`, `recycle`, `undo`, archive extraction) must never trade away data safety for synthetic benchmark speed.
+   - Standard-user execution (`Least Privilege`) is mandatory; features that mutate HKCU shell defaults, bind network ports, or request elevation must remain **disabled by default** and cleanly reversible.
+2. **Isolated Sandbox Verification Only**
+   - Never run filesystem/Registry integration tests directly against a personal Windows user profile.
+   - Compile test binaries with `--no-run --locked` and execute all regression suites inside an offline **Windows Sandbox** (`Networking=Disable`, `ClipboardRedirection=Disable`, `ReadOnly=true` input mount) using synthetic test datasets only.
+3. **Supply-Chain & License Discipline**
+   - Do not add dependencies casually or run blanket `cargo update`.
+   - Every dependency change must preserve permissive license compatibility with `MIT`, update `THIRD_PARTY_NOTICES.md` verbatim notices, and build cleanly with `--locked`.
+   - Never bundle `Everything.exe`, `Everything*.dll`, `Everything.db`, or non-MIT artifacts into the repository or release packages.
+4. **Upstream Respect & Attribution**
+   - Preserve original MIT copyright headers attributing **Özer Güzel (`gelenmedya`)**.
+   - Keep general bug fixes small, atomic, and well-tested so broadly applicable fixes can also be proposed upstream cleanly.
 
-You need [Rust](https://rustup.rs) (stable) and, on Windows, the Visual Studio Build Tools with the
-"Desktop development with C++" workload.
+---
 
-```
-cargo run --release -p rf-app --bin rustyfiles   # run it
-cargo test -p rf-app -p rf-win -p rf-core        # the main test suites
-```
+## Pull Request Checklist
 
-Try your change in a copy that does not touch your own settings:
-
-```
-$env:RUSTYFILES_CONFIG_DIR = "$env:TEMP\rf-test"; $env:RUSTYFILES_MULTI_INSTANCE = "1"
-cargo run -p rf-app --bin rustyfiles -- C:\some\folder
-```
-
-The macOS app (`macos/`, `crates/rf-mac`) is built on a Mac only; it is not part of the Windows
-workspace.
-
-## Pull requests
-
-Working with an AI coding tool? Point it at [AGENTS.md](AGENTS.md) first: the same rules, written for it.
-
-- **One change per pull request.** Small and focused PRs are reviewed and merged fastest; a PR that
-  does three things usually waits for the slowest of them.
-- **Say what was wrong and how you tried the fix**, with a picture for anything visible.
-- **Please try it yourself before you send it**, as far as you can: run the build, do what the issue
-  describes, and show us the result (a screenshot, or a short GIF for anything that moves). A change
-  we have seen working is reviewed and merged much sooner. If you could not try it (no Windows 10 at
-  hand, no second monitor), just say so.
-- **New settings are off by default** unless the change fixes something, and each has a switch of its
-  own in Settings.
-- **Commit titles:** short and plain English, under 72 characters.
-- **Code comments** explain *why*, in plain English, the way the code around them does. The project
-  does not run `rustfmt` on the whole tree: please don't reformat files you didn't change.
-- **Tests:** add one for logic that can break (parsing, sorting, file operations). The suites must
-  pass.
-
-Once a pull request of yours is merged, you can take the Contributor role on our
-[Discord](https://discord.gg/rustyfiles): connect GitHub to your Discord account, then server name ›
-Linked Roles › Contributor.
-
-## Texts in the interface
-
-The interface is written in Turkish and shown in 49 languages. A new text goes through
-`t!("...")` with its Turkish wording, plus its English in `crates/rf-app/src/i18n_en.rs`; if you
-don't know Turkish, write the English and say so in the PR: the maintainer words the Turkish and
-runs the translations for the other languages (`scripts/i18n_*.py`).
-
-## License
-
-rustyfiles is MIT licensed. By sending a pull request you agree that your contribution is released
-under the same license.
+- [ ] Code compiles cleanly with `cargo check --locked` and `cargo clippy --locked` with zero broken tests.
+- [ ] Focused regression test added for every bug fix or security boundary change.
+- [ ] Verified inside an isolated **Windows Sandbox** session with synthetic English, Arabic/RTL, and Unicode filenames.
+- [ ] Zero personal host paths, usernames, machine names, tokens, or secrets committed in source, tests, or documentation.
