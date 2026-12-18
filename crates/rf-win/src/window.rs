@@ -564,3 +564,12 @@ pub fn root_window_at_screen_excluding(x: i32, y: i32, skip: isize) -> isize {
     }
     0
 }
+
+/// Takes a window off the screen at once; it stays alive. For a window that is closing: what is still done before it is destroyed
+/// must not leave it standing there as if the click had not been taken (issue 3699).
+pub fn hide(hwnd: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+    unsafe {
+        let _ = ShowWindow(HWND(hwnd as *mut _), SW_HIDE);
+    }
+}

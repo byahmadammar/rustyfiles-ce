@@ -2323,6 +2323,11 @@ impl Workspace {
                 timed_close_step("saving the session and the settings", || ws.update(cx, |w, cx| w.save_session(window, cx)));
             }
             timed_close_step("releasing the preview host", || Self::release_preview_host(window));
+            // Hide immediately on Windows so quit/index teardown does not leave a frozen window on screen (issue 3699).
+            #[cfg(windows)]
+            if let Some(h) = Self::hwnd(window) {
+                rf_win::window::hide(h);
+            }
             true
         });
         let prefs = cx.global::<crate::settings::Settings>().clone();
