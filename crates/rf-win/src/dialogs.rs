@@ -69,8 +69,8 @@ pub fn pick(owner: HWND, title: &str, kind: Pick<'_>) -> Option<PathBuf> {
     }
 }
 
-const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "rustyfiles";
+pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+pub const RUN_VALUE: &str = "RustyFilesCE";
 
 /// Whether the app starts with Windows (HKCU Run entry, no admin rights needed).
 pub fn starts_with_windows() -> bool {
@@ -80,6 +80,65 @@ pub fn starts_with_windows() -> bool {
 /// [`starts_with_windows`] for another program of the bundle (Run value `name`).
 pub fn starts_with_windows_as(name: &str) -> bool {
     windows_registry::CURRENT_USER.open(RUN_KEY).and_then(|k| k.get_string(name)).is_ok()
+}
+
+/// True iff `HKCU\{run_key_path}\{name}` exists and its command line points to `expected_exe`.
+pub fn starts_with_windows_in_for_exe(run_key_path: &str, name: &str, expected_exe: &Path) -> bool {
+    let Ok(cmd) = windows_registry::CURRENT_USER.open(run_key_path).and_then(|k| k.get_string(name)) else {
+        return false;
+    };
+    crate::default_fm::command_matches_exe(&cmd, &expected_exe.to_string_lossy())
+}
+
+/// Sets or removes `HKCU\{run_key_path}\{name}` for `exe`, removing ONLY when the existing entry
+/// points to `expected_exe` (`exe`) so unrelated or upstream installations are never deleted.
+pub fn set_run_value_in_for_exe(
+    run_key_path: &str,
+    name: &str,
+    exe: &Path,
+    args: &[&str],
+    on: bool,
+) -> anyhow::Result<bool> {
+    let not_found = |e: &windows::core::Error| {
+        let hr = e.code().0 as u32;
+        hr == 0x8007_0002 || hr == 0x8007_0003
+    };
+    if on {
+        let key = windows_registry::CURRENT_USER
+            .create(run_key_path)
+            .map_err(|e| anyhow::anyhow!("failed opening Run key '{run_key_path}': {e}"))?;
+        let mut cmd = format!("\"{}\"", exe.display());
+        for a in args {
+            cmd.push(' ');
+            cmd.push_str(a);
+        }
+        key.set_string(name, cmd)
+            .map_err(|e| anyhow::anyhow!("failed writing Run value '{name}': {e}"))?;
+        Ok(true)
+    } else {
+        let key = match windows_registry::CURRENT_USER.open(run_key_path) {
+            Ok(k) => k,
+            Err(e) if not_found(&e) => return Ok(false),
+            Err(e) => return Err(anyhow::anyhow!("failed opening Run key '{run_key_path}': {e}")),
+        };
+        let current = match key.get_string(name) {
+            Ok(v) => v,
+            Err(e) if not_found(&e) => return Ok(false),
+            Err(e) => return Err(anyhow::anyhow!("failed reading Run value '{name}': {e}")),
+        };
+        if !crate::default_fm::command_matches_exe(&current, &exe.to_string_lossy()) {
+            return Ok(false);
+        }
+        drop(key);
+        let wkey = windows_registry::CURRENT_USER
+            .create(run_key_path)
+            .map_err(|e| anyhow::anyhow!("failed opening writable Run key '{run_key_path}': {e}"))?;
+        match wkey.remove_value(name) {
+            Ok(()) => Ok(true),
+            Err(e) if not_found(&e) => Ok(false),
+            Err(e) => Err(anyhow::anyhow!("failed removing Run value '{name}': {e}")),
+        }
+    }
 }
 
 /// The app's own entry starts it with `--background`: no window at sign-in, only what runs in the background (a window at sign-in is more than is wanted).
@@ -102,7 +161,7 @@ pub fn set_start_with_windows(exe: &Path, on: bool) -> windows::core::Result<()>
 
 /// The sign-in task's name: one per user (the root folder of the Task Scheduler is shared by every account of the PC).
 fn sign_in_task_name() -> String {
-    format!("rustyfiles start ({})", std::env::var("USERNAME").unwrap_or_default())
+    format!("RustyFilesCE start ({})", std::env::var("USERNAME").unwrap_or_default())
 }
 
 fn xml_escape(s: &str) -> String {

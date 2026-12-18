@@ -136,6 +136,7 @@ fn face(act: Act, kind: Kind) -> (L, &'static str) {
 fn web_engine_name(engine: crate::settings::WebSearch) -> &'static str {
     use crate::settings::WebSearch;
     match engine {
+        WebSearch::Off => "",
         WebSearch::Google => "Google",
         WebSearch::Bing => "Bing",
         WebSearch::DuckDuckGo => "DuckDuckGo",

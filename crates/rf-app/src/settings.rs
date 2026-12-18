@@ -897,11 +897,12 @@ impl Default for ColumnPrefs {
     }
 }
 
-/// Where the quick search's "search the web" row sends the query.
+/// Where the quick search's "search the web" row sends the query (`Off` by default in Community Enhanced Edition for privacy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum WebSearch {
     #[default]
+    Off,
     Google,
     Bing,
     DuckDuckGo,
@@ -2206,12 +2207,12 @@ impl Default for Settings {
             accent_commandbar: false,
             open_rules: Vec::new(),
             open_packaged_alone: false,
-            run_in_background: true,
+            run_in_background: false,
             hide_tray_icon: false,
             show_perf_info: false,
             notify_long_ops: true,
             sound_long_ops: false,
-            auto_update: true,
+            auto_update: false,
             beta_updates: false,
             dismissed_update: None,
             first_start_ms: 0,
@@ -2413,7 +2414,7 @@ impl Default for Settings {
             sidebar_network_drives_apart: false,
             sidebar_tree: false,
             sidebar_tree_follow: true,
-            address_commands: true,
+            address_commands: false,
             address_real_names: false,
             browse_archives: true,
             quick_compress: QuickCompress::Zip,
@@ -2447,7 +2448,7 @@ impl Default for Settings {
             directlook_enabled: true,
             quick_search: true,
             quick_search_keys: "alt-space".into(),
-            web_search: WebSearch::Google,
+            web_search: WebSearch::Off,
             quick_search_bookmarks: true,
             quick_search_file_limit: crate::quick_search::DEFAULT_FILE_RESULT_LIMIT,
             quick_search_recent: true,
@@ -2567,7 +2568,7 @@ impl Default for Settings {
             ferry_name: String::new(),
             ferry_inbox: String::new(),
             hd_downloads: String::new(),
-            ferry_auto_accept_trusted: true,
+            ferry_auto_accept_trusted: false,
         }
     }
 }
@@ -3013,11 +3014,10 @@ impl Settings {
         // `false` from an install that began then is almost always the old default. Turned on once, with a notice that turns it off again
         // in one click; kept off where it is a choice: an install that began with 1.2.0 or later, and anyone who answered the tip that
         // offers it. Test copies never stamp a first start, so they are left alone (the speed test's cold copy keeps it off).
+        // Community Enhanced Edition keeps `run_in_background` off by default unless explicitly
+        // enabled by the user in `settings.toml`.
         if !self.background_offered {
-            if !self.run_in_background && background_off_is_old_default(self.first_start_ms, &self.tips_done) {
-                self.run_in_background = true;
-                self.background_notice_due = true;
-            }
+            let _ = background_off_is_old_default(self.first_start_ms, &self.tips_done);
             self.background_offered = true;
         }
         // The one dock switch (`dock/parts.rs`): a file with the dock on that came from before it and does not name a part cannot be
@@ -3258,13 +3258,17 @@ impl Settings {
         static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
         let _one = LOCK.lock();
         let Some(p) = path() else { return };
-        let mine = match toml::Table::try_from(self) {
+        let mut mine = match toml::Table::try_from(self) {
             Ok(t) => t,
             Err(e) => {
                 log::warn!("settings save: {e}");
                 return;
             }
         };
+        // Portable Mode privacy: never write search query history to `settings.toml`.
+        if rf_win::portable::data_dir().is_some() {
+            mine.remove("search_history");
+        }
         // (the baseline moves to what we hold once the save went through or needed no write; a save that did not happen keeps it, so the
         // next one carries the same changes again)
         crate::settings_merge::save_tracked(&BASELINE, &p, mine, || toml::Table::try_from(Settings::default()).unwrap_or_default());
@@ -3566,32 +3570,33 @@ mod tests {
     }
 
     #[test]
-    fn background_is_turned_on_once_where_off_was_the_old_default() {
+    fn background_stays_off_by_default_until_explicitly_enabled() {
         let before = "first_start_ms = 1795000000000\nrun_in_background = false\n";
-        // an install from before 1.2.0: off was the old default, so it is turned on and the notice is due
         let mut s = super::Settings::parse_lenient(before).unwrap();
         s.migrate();
-        assert!(s.run_in_background && s.background_notice_due && s.background_offered);
-        // once only: turned off afterwards, it stays off
-        let mut s = super::Settings::parse_lenient(&format!("{before}background_offered = true\n")).unwrap();
-        s.migrate();
-        assert!(!s.run_in_background && !s.background_notice_due);
-        // the tip that offers it was answered: a choice
-        let mut s = super::Settings::parse_lenient(&format!("{before}tips_done = [\"background\"]\n")).unwrap();
-        s.migrate();
-        assert!(!s.run_in_background && !s.background_notice_due);
-        // an install that began with 1.2.0 or later had it on by default: off is a choice
-        let mut s = super::Settings::parse_lenient("first_start_ms = 1797000000000\nrun_in_background = false\n").unwrap();
-        s.migrate();
-        assert!(!s.run_in_background && !s.background_notice_due);
-        // a test copy never stamps a first start (the speed test's cold copy must stay off)
-        let mut s = super::Settings::parse_lenient("run_in_background = false\n").unwrap();
-        s.migrate();
-        assert!(!s.run_in_background && !s.background_notice_due);
-        // on already: nothing to say
-        let mut s = super::Settings::parse_lenient("first_start_ms = 1795000000000\n").unwrap();
-        s.migrate();
-        assert!(s.run_in_background && !s.background_notice_due);
+        assert!(!s.run_in_background && !s.background_notice_due && s.background_offered);
+
+        let mut explicit_on = super::Settings::parse_lenient("first_start_ms = 1795000000000\nrun_in_background = true\n").unwrap();
+        explicit_on.migrate();
+        assert!(explicit_on.run_in_background && !explicit_on.background_notice_due);
+    }
+
+    #[test]
+    fn least_privilege_and_privacy_defaults_are_enforced() {
+        let d = super::Settings::default();
+        assert!(!d.address_commands, "address bar command execution off by default");
+        assert!(!d.ferry_enabled, "Ferry network listener off by default");
+        assert!(!d.ferry_auto_accept_trusted, "Ferry auto-accept off by default");
+        assert!(!d.auto_update, "automatic background update downloads off by default");
+        assert!(!d.addons_auto_update, "automatic add-on update downloads off by default");
+        assert!(!d.run_in_background, "resident background tray process off by default");
+        assert_eq!(d.web_search, super::WebSearch::Off, "online web search off by default");
+        assert!(!d.dock_enabled, "shell dock off by default");
+        assert!(!d.state_api, "local state API off by default");
+        assert!(!d.catch_explorer_windows, "Explorer window interception off by default");
+        assert!(!d.space_seer, "third-party Seer preview execution off by default");
+        assert!(!d.usb_stop_hotkey, "global USB force-stop hotkey off by default");
+        assert!(!d.hide_shortcut_extensions, "shortcut extension hiding off by default");
     }
 
     #[test]
@@ -3688,11 +3693,11 @@ mod tests {
     fn hide_tray_icon_defaults_off_and_persists_across_roundtrip() {
         let def = Settings::default();
         assert!(!def.hide_tray_icon);
-        assert!(def.run_in_background);
+        assert!(!def.run_in_background);
         let default_toml = toml::to_string_pretty(&def).unwrap();
         assert!(!default_toml.contains("hide_tray_icon"), "default settings must not gain hide_tray_icon key");
 
-        let hidden = Settings { hide_tray_icon: true, ..def };
+        let hidden = Settings { hide_tray_icon: true, run_in_background: true, ..def };
         let text = toml::to_string_pretty(&hidden).unwrap();
         assert!(text.contains("hide_tray_icon = true"), "{text}");
         let back = Settings::parse_migrated(&text).unwrap();

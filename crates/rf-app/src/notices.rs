@@ -136,9 +136,12 @@ fn act_on_helper(update: bool, cx: &mut App) {
 }
 
 /// The notice's strip at the window's foot, when one waits.
+/// Unsolicited seasonal snow/ice promotional banners (`Notice::Seasonal`) are suppressed in the
+/// Community Enhanced live chrome (`UX-CLUT-01`); users can still toggle seasonal decor in Settings.
 pub fn strip(p: &Palette, cx: &mut App) -> Option<AnyElement> {
     let p = *p;
-    let notice = due(cx.global::<Settings>(), crate::admin_helper::OUTDATED.load(std::sync::atomic::Ordering::Relaxed))?;
+    let notice = due(cx.global::<Settings>(), crate::admin_helper::OUTDATED.load(std::sync::atomic::Ordering::Relaxed))
+        .filter(|n| *n != Notice::Seasonal)?;
     let (icon, text, off_label) = notice.texts();
     if notice == Notice::HelperUpdate {
         return Some(

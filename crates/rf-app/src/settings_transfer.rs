@@ -32,6 +32,12 @@ pub const PROGRAM_KEYS: &[&str] = &[
     "ferry_enabled",
     "ferry_visibility",
     "ferry_auto_accept_trusted",
+    "address_commands",
+    "auto_update",
+    "addons_auto_update",
+    "space_seer",
+    "usb_stop_hotkey",
+    "usb_stop_hotkey_keys",
 ];
 
 /// What this PC keeps to itself: the history of searches and of the folders open, the sessions, the folders apps' dialogs start in,
@@ -45,6 +51,10 @@ pub const PRIVATE_KEYS: &[&str] = &[
     "session_active",
     "saved_sessions",
     "dialog_folders",
+    "dialog_last_folders",
+    "drive_places",
+    "drive_place_icons",
+    "sidebar_groups",
     "dock_weather_city",
     // (a calendar feed's address often carries the account's private token: it must not travel in a file meant to be shared)
     "dock_calendar_url",
@@ -56,6 +66,7 @@ pub const PRIVATE_KEYS: &[&str] = &[
     "recent_hidden",
     "recent_removed",
     "window",
+    "window_display",
 ];
 
 /// The keys of [`PROGRAM_KEYS`] whose value in `imported` is another than in `current` (missing counts as empty).
@@ -157,6 +168,7 @@ pub fn apply_import(text: String, dialogs: Option<bool>, take_programs: bool, cx
                 *s = new;
                 // this machine's window placement, session and private things
                 s.window = old.window;
+                s.window_display = old.window_display.clone();
                 s.session_tabs = old.session_tabs.clone();
                 s.session_panes = old.session_panes.clone();
                 s.session_tab_marks = old.session_tab_marks.clone();
@@ -164,6 +176,10 @@ pub fn apply_import(text: String, dialogs: Option<bool>, take_programs: bool, cx
                 s.saved_sessions = old.saved_sessions.clone();
                 s.search_history = old.search_history.clone();
                 s.dialog_folders = old.dialog_folders.clone();
+                s.dialog_last_folders = old.dialog_last_folders.clone();
+                s.drive_places = old.drive_places.clone();
+                s.drive_place_icons = old.drive_place_icons.clone();
+                s.sidebar_groups = old.sidebar_groups.clone();
                 s.dock_weather_city = old.dock_weather_city.clone();
                 s.dock_calendar_url = old.dock_calendar_url.clone();
                 s.ferry_name = old.ferry_name.clone();
@@ -171,7 +187,7 @@ pub fn apply_import(text: String, dialogs: Option<bool>, take_programs: bool, cx
                 s.hd_downloads = old.hd_downloads.clone();
                 s.recent_cleared_ms = old.recent_cleared_ms;
                 s.recent_removed = old.recent_removed.clone();
-s.recent_hidden = old.recent_hidden.clone();
+                s.recent_hidden = old.recent_hidden.clone();
                 if !take_programs {
                     s.git_path = old.git_path.clone();
                     s.ide_path = old.ide_path.clone();
@@ -190,6 +206,12 @@ s.recent_hidden = old.recent_hidden.clone();
                     s.ferry_enabled = old.ferry_enabled;
                     s.ferry_visibility = old.ferry_visibility;
                     s.ferry_auto_accept_trusted = old.ferry_auto_accept_trusted;
+                    s.address_commands = old.address_commands;
+                    s.auto_update = old.auto_update;
+                    s.addons_auto_update = old.addons_auto_update;
+                    s.space_seer = old.space_seer;
+                    s.usb_stop_hotkey = old.usb_stop_hotkey;
+                    s.usb_stop_hotkey_keys = old.usb_stop_hotkey_keys.clone();
                 }
             });
             true
@@ -237,10 +259,33 @@ mod tests {
             let kept = [format!("s.{k} = old.{k}.clone();"), format!("s.{k} = old.{k};")];
             assert!(kept.iter().any(|l| src.contains(l.as_str())), "{k} is not kept from this PC when the programs are not taken");
         }
-        for k in ["background_image", "dock_start_icon", "ferry_enabled", "ferry_visibility", "ferry_auto_accept_trusted"] {
+        for k in [
+            "background_image",
+            "dock_start_icon",
+            "ferry_enabled",
+            "ferry_visibility",
+            "ferry_auto_accept_trusted",
+            "address_commands",
+            "auto_update",
+            "addons_auto_update",
+            "space_seer",
+            "usb_stop_hotkey",
+        ] {
             assert!(PROGRAM_KEYS.contains(&k), "{k}");
         }
-        assert!(PRIVATE_KEYS.contains(&"hd_downloads"));
+        for k in [
+            "hd_downloads",
+            "dock_calendar_url",
+            "dialog_last_folders",
+            "window_display",
+            "drive_places",
+            "drive_place_icons",
+            "sidebar_groups",
+            "recent_hidden",
+            "recent_removed",
+        ] {
+            assert!(PRIVATE_KEYS.contains(&k), "{k}");
+        }
         // and the question is asked for them
         let current: toml::Table = toml::from_str("ferry_enabled = false").unwrap();
         let imported: toml::Table = toml::from_str(

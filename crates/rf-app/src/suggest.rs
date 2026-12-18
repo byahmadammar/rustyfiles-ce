@@ -541,6 +541,11 @@ pub fn wanted(t: Tip, cx: &mut App) {
 
 /// The tip's strip at the window's foot, when one is due.
 pub fn strip(p: &Palette, busy: bool, cx: &mut App) -> Option<AnyElement> {
+    // Portable Mode policy: never prompt portable runs to register host Startup daemons,
+    // replace Windows Explorer, install elevated Task Scheduler helpers, or enable the Shell Dock.
+    if rf_win::portable::data_dir().is_some() {
+        return None;
+    }
     let p = *p;
     // Disk usage walked a hard disk the helper would have read (admin_helper::fast_tree)
     if crate::admin_helper::WOULD_HELP.swap(false, Relaxed) {

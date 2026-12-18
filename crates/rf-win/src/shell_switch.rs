@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-const WINLOGON: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
+pub const WINLOGON: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 
 /// The guard's file name, next to rustyfiles.exe in an installed copy.
 pub const GUARD_FILE: &str = "rustyfiles-shellguard.exe";
@@ -165,6 +165,56 @@ pub fn start_guard(guard: &Path) -> std::io::Result<()> {
 /// the value gone and no shell running, a started explorer.exe becomes the shell. When Explorer is the shell already (the switch
 /// was only set for the next sign-in) nothing is started: a second explorer.exe would just open a folder window.
 /// NOT tried on a session whose shell is rustyfiles (the real shell is never switched on this PC).
+/// Removes `HKCU\{winlogon_key_path}\Shell` ONLY if its current value points to this exact `guard`
+/// executable path (leaving upstream RustyFiles or other custom shells untouched), propagating errors.
+pub fn undo_for_uninstall_in(
+    guard: &Path,
+    winlogon_key_path: &str,
+    may_spawn_explorer: bool,
+) -> anyhow::Result<bool> {
+    let not_found = |e: &windows::core::Error| {
+        let hr = e.code().0 as u32;
+        hr == 0x8007_0002 || hr == 0x8007_0003
+    };
+    let key = match windows_registry::CURRENT_USER.open(winlogon_key_path) {
+        Ok(k) => k,
+        Err(e) if not_found(&e) => return Ok(false),
+        Err(e) => return Err(anyhow::anyhow!("failed opening Winlogon key '{winlogon_key_path}': {e}")),
+    };
+    let val = match key.get_string("Shell") {
+        Ok(v) => v,
+        Err(e) if not_found(&e) => return Ok(false),
+        Err(e) => return Err(anyhow::anyhow!("failed reading Winlogon Shell value: {e}")),
+    };
+    if !names_guard(&val, guard) {
+        return Ok(false);
+    }
+    drop(key);
+    let wkey = windows_registry::CURRENT_USER
+        .create(winlogon_key_path)
+        .map_err(|e| anyhow::anyhow!("failed opening writable Winlogon key '{winlogon_key_path}': {e}"))?;
+    match wkey.remove_value("Shell") {
+        Ok(()) => {}
+        Err(e) if not_found(&e) => {}
+        Err(e) => return Err(anyhow::anyhow!("failed removing Winlogon Shell value: {e}")),
+    }
+    if may_spawn_explorer && !explorer_is_shell() {
+        let root = std::env::var_os("SystemRoot")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        std::process::Command::new(root.join("explorer.exe"))
+            .spawn()
+            .map_err(|e| anyhow::anyhow!("failed starting explorer.exe after removing Winlogon Shell: {e}"))?;
+    }
+    Ok(true)
+}
+
+/// At uninstall for this exact `guard`: restores Explorer ONLY if `Winlogon\Shell` matches `guard`.
+pub fn undo_for_uninstall_of(guard: &Path) -> anyhow::Result<bool> {
+    undo_for_uninstall_in(guard, WINLOGON, true)
+}
+
 pub fn undo_for_uninstall() -> bool {
     if !current().is_some_and(|v| is_ours(&v)) {
         return false;

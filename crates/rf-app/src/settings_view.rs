@@ -1757,6 +1757,7 @@ fn quick_search_cards(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement
                 p,
                 s.web_search,
                 vec![
+                    (crate::settings::WebSearch::Off, t!("Kapalı").into()),
                     (crate::settings::WebSearch::Google, "Google".into()),
                     (crate::settings::WebSearch::Bing, "Bing".into()),
                     (crate::settings::WebSearch::DuckDuckGo, "DuckDuckGo".into()),

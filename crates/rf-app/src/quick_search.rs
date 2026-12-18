@@ -882,6 +882,7 @@ pub(crate) fn web_url(engine: WebSearch, q: &str) -> String {
         })
         .collect();
     match engine {
+        WebSearch::Off => String::new(),
         WebSearch::Google => format!("https://www.google.com/search?q={enc}"),
         WebSearch::Bing => format!("https://www.bing.com/search?q={enc}"),
         WebSearch::DuckDuckGo => format!("https://duckduckgo.com/?q={enc}"),
@@ -892,6 +893,7 @@ pub(crate) fn web_url(engine: WebSearch, q: &str) -> String {
 
 pub(crate) fn engine_name(engine: WebSearch) -> &'static str {
     match engine {
+        WebSearch::Off => "",
         WebSearch::Google => "Google",
         WebSearch::Bing => "Bing",
         WebSearch::DuckDuckGo => "DuckDuckGo",
@@ -962,7 +964,9 @@ fn direct_file_path(query: &str) -> Option<Item> {
 
 /// Searches every source for `query` (blocks: run off the UI thread).
 fn search(query: &str, engine: WebSearch, with_bookmarks: bool, index_on: bool, show_recent: bool) -> Found {
-    if let Some(url) = direct_web_url(query) {
+    if engine != WebSearch::Off
+        && let Some(url) = direct_web_url(query)
+    {
         let item = Item { title: url.clone(), detail: t!("Tarayıcıda aç").to_string(), target: Target::Url { url }, section: Section::Web, score: 0 };
         return Found { items: vec![item], index_building: false, index_off: false };
     }
@@ -1074,14 +1078,16 @@ pub(crate) fn search_local(query: &str, engine: WebSearch, with_bookmarks: bool)
         b.sort_by_key(|i| std::cmp::Reverse(i.score));
         items.extend(b.into_iter().take(MAX_BOOKMARKS));
     }
-    // the web, always last
-    items.push(Item {
-        target: Target::Web { query: query.trim().to_string() },
-        title: query.trim().to_string(),
-        detail: engine_name(engine).to_string(),
-        section: Section::Web,
-        score: 0,
-    });
+    // the web, always last (omitted when WebSearch::Off is active for privacy)
+    if engine != WebSearch::Off {
+        items.push(Item {
+            target: Target::Web { query: query.trim().to_string() },
+            title: query.trim().to_string(),
+            detail: engine_name(engine).to_string(),
+            section: Section::Web,
+            score: 0,
+        });
+    }
     items
 }
 

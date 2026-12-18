@@ -60,6 +60,9 @@ struct State {
     /// Add-ons whose "Check for updates" is reading the list now, and those it found up to date.
     checking: std::collections::HashSet<String>,
     up_to_date: std::collections::HashSet<String>,
+    /// Community Enhanced privacy gate: external add-on/theme catalogs (`raw.githubusercontent.com`)
+    /// are NEVER fetched automatically when opening Settings; requires an explicit user click.
+    catalog_requested_by_user: bool,
 }
 
 /// Matches shown before "Show more", and what each click adds.
@@ -300,37 +303,10 @@ pub fn update_waiting() -> Option<String> {
     WAITING.lock().ok()?.first().map(|i| format!("{} {}", i.name, i.version))
 }
 
-/// Starts the background checks for add-on updates. (A test copy with its own `RUSTYFILES_CONFIG_DIR` has its own add-ons there,
-/// so it checks and updates only those; `RUSTYFILES_ADDONS_MANIFEST` gives it a list of its own.)
-pub fn start_checks(cx: &mut App) {
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(std::time::Duration::from_secs(30)).await;
-        loop {
-            if addons::installed(crate::hyperdownload::ID).is_some() {
-                if let Ok(m) = cx.background_spawn(async { addons::fetch_manifest() }).await {
-                    let ups = updates_in(&m);
-                    let auto = cx.update(|cx| {
-                        // the page shows what was read now (and its Update button)
-                        state(cx).manifest = Some(Ok(m));
-                        cx.global::<crate::settings::Settings>().addons_auto_update
-                    });
-                    *WAITING.lock().unwrap() = ups.clone();
-                    cx.update(|cx| cx.refresh_windows());
-                    if auto {
-                        for info in ups {
-                            // only while nothing is downloading; otherwise at the next check
-                            if !cx.background_spawn(async { hd_busy() }).await {
-                                let _ = cx.update(|cx| update_now(info, cx));
-                            }
-                        }
-                    }
-                }
-            }
-            cx.background_executor().timer(std::time::Duration::from_secs(6 * 60 * 60)).await;
-        }
-    })
-    .detach();
-}
+/// Community Enhanced Edition disables unsolicited background network polling (`raw.githubusercontent.com`)
+/// for add-on manifests at startup (30 s / every 6 h). Add-on and theme catalogs are fetched only
+/// when the user explicitly clicks "Load catalog" or "Check for updates" in Settings.
+pub fn start_checks(_cx: &mut App) {}
 
 /// The status bar's click: every waiting update is installed.
 pub fn update_waiting_now(cx: &mut App) {
@@ -1351,6 +1327,9 @@ fn theme_toolbar(p: &Palette, search: Option<&Entity<InputState>>, filter: Theme
 
 /// The Themes part of the page.
 fn themes_section(p: &Palette, cols: usize, cx: &mut App) -> Vec<AnyElement> {
+    if !state(cx).catalog_requested_by_user {
+        return Vec::new();
+    }
     if state(cx).themes.is_none() {
         load_themes(cx);
     }
@@ -1441,9 +1420,6 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         }
         return out;
     }
-    if state(cx).manifest.is_none() {
-        load(cx);
-    }
     let mut out: Vec<AnyElement> = vec![
         v_flex()
             .pb_1()
@@ -1451,6 +1427,28 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             .child(div().max_w(px(640.)).text_sm().text_color(p.text_secondary).child(t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.")))
             .into_any_element(),
     ];
+    if !state(cx).catalog_requested_by_user {
+        for id in [crate::hyperdownload::ID, "hypertask"] {
+            if addons::installed(id).is_some() {
+                out.extend(addon_settings(id, None, p, cx));
+            }
+        }
+        out.push(notice(
+            p,
+            L::Package,
+            t!("Eklenti mağazası"),
+            Some(t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır.")),
+            Some(action("addons-load-catalog", p, t!("Güncellemeleri denetle"), true, |_, cx| {
+                state(cx).catalog_requested_by_user = true;
+                load(cx);
+                load_themes(cx);
+            })),
+        ));
+        return out;
+    }
+    if state(cx).manifest.is_none() {
+        load(cx);
+    }
     let st = state(cx);
     let manifest = match &st.manifest {
         None => {
@@ -1510,11 +1508,12 @@ mod tests {
 
     #[test]
     fn every_listed_add_on_names_a_logo_and_the_ones_with_settings_have_the_button() {
-        let list: crate::addons::Manifest = serde_json::from_slice(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../addons.json")).unwrap()).unwrap();
+        let list: crate::addons::Manifest = serde_json::from_slice(include_bytes!("../../../addons.json")).unwrap();
         for a in &list.addons {
             assert!(a.icon.as_deref().is_some_and(|u| u.starts_with("https://")), "{} has no logo", a.id);
         }
         assert!(has_settings("hyperdownload") && has_settings("hypertask") && !has_settings("inalterm"));
+        assert!(!super::State::default().catalog_requested_by_user, "add-on/theme catalog fetch must be user-click opt-in");
     }
 
     fn theme(name: &str, author: &str, appearance: Option<&str>) -> ThemeInfo {
