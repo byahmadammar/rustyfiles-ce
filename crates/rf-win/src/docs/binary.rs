@@ -122,7 +122,8 @@ impl Db {
         }
     }
 
-    /// The whole payload of a table leaf cell: what is on the page plus its overflow pages.
+    /// The payload of a table leaf cell: what is on the page plus its overflow pages, at most
+    /// [`MAX_PAYLOAD`] bytes of it.
     fn payload(&mut self, page: &[u8], at: usize, len: usize) -> Result<Vec<u8>> {
         let u = self.usable;
         let x = u - 35;
@@ -136,10 +137,14 @@ impl Db {
         let mut out = page.get(at..at + local).context(crate::tr::tr("SQLite veritabanı okunamadı"))?.to_vec();
         if local < len {
             let mut next = u32::from_be_bytes(page.get(at + local..at + local + 4).context(crate::tr::tr("SQLite veritabanı okunamadı"))?.try_into()?);
-            while next != 0 && out.len() < len {
+            // A preview row shows the start of each value, and the length comes from the file: a damaged one claiming
+            // gigabytes, with an overflow chain that loops back on itself, would otherwise be read until the page budget ran
+            // out (20,000 pages of 64 KB, 1.3 GB for one row). A value past the first MB reads as missing.
+            let want = len.min(MAX_PAYLOAD);
+            while next != 0 && out.len() < want {
                 let p = self.page(next)?;
                 next = u32::from_be_bytes([p[0], p[1], p[2], p[3]]);
-                let take = (len - out.len()).min(u - 4);
+                let take = (want - out.len()).min(u - 4);
                 out.extend_from_slice(&p[4..4 + take]);
             }
         }
@@ -244,7 +249,9 @@ impl Db {
 /// KEY column is stored as the row's id, not in the row).
 fn columns(sql: &str) -> (Vec<String>, Option<usize>) {
     let Some(open) = sql.find('(') else { return (Vec::new(), None) };
-    let body = &sql[open + 1..sql.rfind(')').unwrap_or(sql.len())];
+    // (the statement comes from the file: a damaged one with its last `)` before the first `(` must not panic)
+    let end = sql.rfind(')').filter(|&e| e > open).unwrap_or(sql.len());
+    let body = &sql[open + 1..end];
     let mut parts = Vec::new();
     let (mut depth, mut start) = (0i32, 0usize);
     for (i, c) in body.char_indices() {
@@ -276,6 +283,8 @@ fn columns(sql: &str) -> (Vec<String>, Option<usize>) {
     (names, rowid)
 }
 
+/// What is read of one row's payload (see [`Db::payload`]).
+const MAX_PAYLOAD: usize = 1 << 20;
 const SQLITE_TABLES: usize = 40;
 const SQLITE_ROWS: usize = 8;
 
@@ -547,6 +556,30 @@ mod tests {
         let (names, rowid) = columns("CREATE TABLE \"kişi\" (id INTEGER PRIMARY KEY, \"ad\" TEXT NOT NULL, puan REAL DEFAULT (1.5), PRIMARY KEY (id), CHECK (puan > 0))");
         assert_eq!(names, vec!["id", "ad", "puan"]);
         assert_eq!(rowid, Some(0));
+        // a damaged statement whose last `)` comes before its first `(`: read to the end, no panic
+        assert_eq!(columns("CREATE TABLE t) (a, b").0, vec!["a", "b"]);
+        assert_eq!(columns(")(").0, Vec::<String>::new());
+    }
+
+    /// A row claiming a terabyte whose overflow chain loops back on itself: one MB is read, not the whole page budget.
+    #[test]
+    fn a_looping_overflow_chain_reads_a_bounded_amount() {
+        const PAGE: usize = 512;
+        // page 2 is an overflow page pointing at itself
+        let mut file = vec![0u8; PAGE * 2];
+        file[PAGE..PAGE + 4].copy_from_slice(&2u32.to_be_bytes());
+        let p = std::env::temp_dir().join(format!("rf-sqlite-loop-{}.db", std::process::id()));
+        std::fs::write(&p, &file).unwrap();
+        let mut db = Db { file: File::open(&p).unwrap(), page_size: PAGE, usable: PAGE, encoding: 1, pages: 2, budget: 20_000 };
+        // the cell: a few bytes on its page, then the number of the first overflow page
+        let local = ((PAGE - 12) * 32 / 255) - 23;
+        let mut cell = vec![b'x'; local];
+        cell.extend_from_slice(&2u32.to_be_bytes());
+        let out = db.payload(&cell, 0, 1 << 40);
+        let _ = std::fs::remove_file(&p);
+        let out = out.unwrap();
+        assert_eq!(out.len(), MAX_PAYLOAD);
+        assert!(20_000 - db.budget <= (MAX_PAYLOAD / (PAGE - 4)) as u32 + 1, "{} pages read", 20_000 - db.budget);
     }
 
     /// A database made by hand, one page of schema and one of rows: read back as a table.
