@@ -133,15 +133,16 @@ fn undo_op(op: UndoOp, cx: &mut App) {
             crate::status_center::delete_ex(cx, pairs.into_iter().map(|(_, dst)| dst).collect(), false, false)
         }
         UndoOp::Transferred { kind: Transfer::Move, pairs } => {
-            // Move everything back, grouped by original folder.
-            let mut groups: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
+            // Move everything back, grouped by original folder, restoring original basenames when
+            // KeepBoth / Copy-As renamed an item at the destination.
+            let mut groups: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> = Default::default();
             for (src, dst) in pairs {
                 if let Some(parent) = src.parent() {
-                    groups.entry(parent.to_path_buf()).or_default().push(dst);
+                    groups.entry(parent.to_path_buf()).or_default().push((src, dst));
                 }
             }
-            for (dir, items) in groups {
-                crate::status_center::transfer_ex(cx, Transfer::Move, items, dir, false);
+            for (dir, group) in groups {
+                crate::status_center::undo_move_group(cx, dir, group);
             }
         }
         UndoOp::Recycled { pairs } => {

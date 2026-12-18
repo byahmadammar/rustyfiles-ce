@@ -801,11 +801,7 @@ pub fn start_with_id(
                                 op.ended = Some(Instant::now());
                                 op.question = None;
                                 ok = matches!(r, Ok(true));
-                                op.phase = match r {
-                                    Ok(true) => OpPhase::Done,
-                                    Ok(false) => OpPhase::Cancelled,
-                                    Err(e) => OpPhase::Failed(e),
-                                };
+                                op.phase = phase_from_done_result(r);
                                 op.done = op.total;
                             }
                         }
@@ -1102,6 +1098,57 @@ pub fn transfer_ex(cx: &mut App, kind: Transfer, sources: Vec<std::path::PathBuf
     transfer_inner(cx, kind, sources, dest, record, None);
 }
 
+pub(crate) fn phase_from_done_result(r: Result<bool, String>) -> OpPhase {
+    match r {
+        Ok(true) => OpPhase::Done,
+        Ok(false) => OpPhase::Cancelled,
+        Err(e) => OpPhase::Failed(e),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn phase_from_worker_result(r: anyhow::Result<bool>) -> OpPhase {
+    phase_from_done_result(r.map_err(|e| crate::shellless::op_failure_text(&e)))
+}
+
+pub(crate) type PostPairs = Box<
+    dyn FnOnce(
+            &mut Vec<(std::path::PathBuf, std::path::PathBuf)>,
+            &anyhow::Result<bool>,
+        ) -> anyhow::Result<()>
+        + Send,
+>;
+
+pub(crate) fn make_undo_post_pairs(
+    expected: Vec<(std::path::PathBuf, std::path::PathBuf)>,
+) -> PostPairs {
+    Box::new(move |pairs, transfer_res| {
+        rf_win::fastcopy::finalize_undo_group(&expected, pairs, transfer_res)
+    })
+}
+
+/// Reverses a group of moved `(original_src, moved_dst)` pairs back into `dest` (`original_src`'s
+/// parent directory) and restores original basenames if collision handling had renamed `moved_dst`,
+/// propagating partial undo (`OpPhase::Failed`) with actual landed paths and recovery details
+/// whenever an original name is occupied, a rename is denied, or cancellation leaves partial state (`B02-11`).
+pub fn undo_move_group(cx: &mut App, dest: std::path::PathBuf, pairs: Vec<(std::path::PathBuf, std::path::PathBuf)>) {
+    let sources: Vec<std::path::PathBuf> = pairs.iter().map(|(_, dst)| dst.clone()).collect();
+    cx.defer(move |cx| {
+        crate::workspace::release_paths(&sources, cx);
+        let expected = pairs;
+        transfer_now_with_post_opts(
+            cx,
+            Transfer::Move,
+            sources,
+            dest,
+            false,
+            None,
+            Some(make_undo_post_pairs(expected)),
+            true,
+        );
+    });
+}
+
 #[allow(clippy::type_complexity)]
 fn transfer_inner(
     cx: &mut App,
@@ -1157,6 +1204,20 @@ fn transfer_now(
     dest: std::path::PathBuf,
     record: bool,
     after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
+) {
+    transfer_now_with_post_opts(cx, kind, sources, dest, record, after, None, false);
+}
+
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn transfer_now_with_post_opts(
+    cx: &mut App,
+    kind: Transfer,
+    sources: Vec<std::path::PathBuf>,
+    dest: std::path::PathBuf,
+    record: bool,
+    after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
+    post_pairs: Option<PostPairs>,
+    non_clobbering_collisions: bool,
 ) {
     // into a folder inside an archive: add to the archive (copy semantics; RAR/ISO refuse)
     if let Some((archive, inner)) = crate::archive_view::split(&dest) {
@@ -1234,40 +1295,86 @@ fn transfer_now(
     let id = start_with_id(cx, title, move |t| {
         let _arriving = Arriving::bringing(&dest, &sources);
         noted.note(kind, &sources, &dest);
-        t.set_verify(verify);
-        t.limit.store(limit, Ordering::Relaxed);
-        // our engine (conflicts asked in one list); Windows' engine when it is turned off
-        // (a phone's folder or an FTP server on either side: only Windows' engine reaches them)
-        let r = if fast && !is_shell_name(&dest) && !sources.iter().any(|s| is_shell_name(s)) {
-            rf_win::fastcopy::transfer(kind, &sources, &dest, t.clone())
-        } else {
-            fileops::transfer_tracked(kind, &sources, &dest, t.clone())
-        };
-        let pairs = t.results.lock().unwrap().clone();
-        // what now sits directly in the destination: the new item, or the folder a merge went into
-        let mut tops: Vec<std::path::PathBuf> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        for (_, dst) in &pairs {
-            if let Some(first) = dst.strip_prefix(&top).ok().and_then(|rel| rel.components().next()) {
-                let p = top.join(first);
-                if seen.insert(p.clone()) {
-                    tops.push(p);
-                }
-            }
-        }
-        // what came onto this PC from elsewhere (another drive, a phone, a share) is noted for Home's recent list (issue 421)
-        if comes_from_elsewhere(&sources, &top) {
-            crate::places::note_arrivals(&tops);
-        }
-        *landed.lock().unwrap() = tops;
-        if record && !pairs.is_empty() {
-            *marker.lock().unwrap() = pairs.first().map(|(_, made)| made.clone());
-            crate::undo::push(crate::undo::UndoOp::Transferred { kind, pairs });
-        }
-        r
+        execute_tracked_transfer_worker(
+            kind,
+            &sources,
+            &top,
+            fast,
+            verify,
+            limit,
+            record,
+            non_clobbering_collisions,
+            &t,
+            &landed,
+            &marker,
+            post_pairs,
+            rf_win::fastcopy::same_volume_paths,
+        )
     }, Some(on_done));
     set_extras(cx, id, Some(words), Some(open_dest), record.then_some(mark));
     set_names(cx, id, &listed);
+}
+
+/// Core worker step executed by [`transfer_now_with_post_opts`] and [`undo_move_group`], updating
+/// `t.results` and `landed` after running `post_pairs` and propagating any [`PartialUndoError`]
+/// (`Err`) directly into Status Center (`OpPhase::Failed`) (`B02-11`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_tracked_transfer_worker(
+    kind: Transfer,
+    sources: &[std::path::PathBuf],
+    top: &Path,
+    fast: bool,
+    verify: rf_win::fastcopy::Verify,
+    limit: u64,
+    record: bool,
+    non_clobbering_collisions: bool,
+    t: &Arc<Tracker>,
+    landed: &Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>,
+    marker: &Arc<std::sync::Mutex<Option<std::path::PathBuf>>>,
+    post_pairs: Option<PostPairs>,
+    is_same_vol: impl Fn(&Path, &Path) -> bool,
+) -> anyhow::Result<bool> {
+    t.set_verify(verify);
+    t.limit.store(limit, Ordering::Relaxed);
+    let exec_tracker = if non_clobbering_collisions {
+        rf_win::fastcopy::non_clobbering_tracker(t)
+    } else {
+        t.clone()
+    };
+    let r = if fast && !is_shell_name(top) && !sources.iter().any(|s| is_shell_name(s)) {
+        rf_win::fastcopy::transfer_with_volume_classifier(kind, sources, top, exec_tracker.clone(), is_same_vol)
+    } else {
+        fileops::transfer_tracked_opts(kind, sources, top, exec_tracker.clone(), non_clobbering_collisions)
+    };
+    let mut pairs = exec_tracker.results.lock().unwrap().clone();
+    let post_res = if let Some(post) = post_pairs {
+        post(&mut pairs, &r)
+    } else {
+        Ok(())
+    };
+    *t.results.lock().unwrap() = pairs.clone();
+    let mut tops: Vec<std::path::PathBuf> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (_, dst) in &pairs {
+        if let Some(first) = dst.strip_prefix(top).ok().and_then(|rel| rel.components().next()) {
+            let p = top.join(first);
+            if seen.insert(p.clone()) {
+                tops.push(p);
+            }
+        }
+    }
+    if comes_from_elsewhere(sources, top) {
+        crate::places::note_arrivals(&tops);
+    }
+    *landed.lock().unwrap() = tops;
+    if record && !pairs.is_empty() {
+        *marker.lock().unwrap() = pairs.first().map(|(_, made)| made.clone());
+        crate::undo::push(crate::undo::UndoOp::Transferred { kind, pairs });
+    }
+    match (r, post_res) {
+        (res, Ok(())) => res,
+        (_, Err(post_err)) => Err(post_err),
+    }
 }
 
 /// What an operation's worker found the operation may change, for the panes to be read again when it is over (see [`reread_after`]).
@@ -2821,6 +2928,177 @@ mod tests {
         assert_eq!(bad.view().stage, Stage::Result(xfer::Outcome::Failed));
         bad.dismissed = true;
         assert_eq!(bad.view().stage, Stage::Hidden);
+    }
+
+    #[test]
+    fn b02_11_product_undo_callback_propagates_occupied_denied_and_mixed_volume_cancel_to_ui() {
+        use rf_win::fastcopy::{PartialUndoError, Resolve, UndoIssueKind, Verify};
+        use rf_win::fileops::{Tracker, Transfer};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::path::{Path, PathBuf};
+        use std::sync::atomic::AtomicBool;
+        use std::sync::{Arc, Mutex};
+
+        let root = std::env::temp_dir().join(format!("rf-b02-11-sc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        rf_win::fastcopy::set_journal_dir(root.join("journals"));
+
+        let simulated_same_vol = |vol_b_root: PathBuf| {
+            move |a: &Path, b: &Path| {
+                let in_b = |p: &Path| p.starts_with(&vol_b_root);
+                in_b(a) == in_b(b)
+            }
+        };
+
+        // 1. Occupied original name (`moved_dst` was `rapor (2).txt`, occupant now at `orig/rapor.txt`)
+        {
+            let case = root.join("sc_occupied_suffixed");
+            let (orig_dir, moved_dir) = (case.join("orig"), case.join("moved"));
+            std::fs::create_dir_all(&orig_dir).unwrap();
+            std::fs::create_dir_all(&moved_dir).unwrap();
+
+            let orig_src = orig_dir.join("rapor.txt");
+            let moved_dst = moved_dir.join("rapor (2).txt");
+            std::fs::write(&orig_src, b"OCCUPANT-1A").unwrap();
+            std::fs::write(&moved_dst, b"RESTORED-1A").unwrap();
+
+            let expected = vec![(orig_src.clone(), moved_dst.clone())];
+            let sources = vec![moved_dst.clone()];
+            let t = Arc::new(Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
+            let landed = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+            let marker = Arc::new(Mutex::new(None::<PathBuf>));
+
+            let res = super::execute_tracked_transfer_worker(
+                Transfer::Move,
+                &sources,
+                &orig_dir,
+                true,
+                Verify::Full,
+                0,
+                false,
+                true,
+                &t,
+                &landed,
+                &marker,
+                Some(super::make_undo_post_pairs(expected)),
+                rf_win::fastcopy::same_volume_paths,
+            );
+            let actual_landed = orig_dir.join("rapor (2).txt");
+            assert_eq!(std::fs::read(&orig_src).unwrap(), b"OCCUPANT-1A");
+            assert_eq!(std::fs::read(&actual_landed).unwrap(), b"RESTORED-1A");
+            assert_eq!(*landed.lock().unwrap(), vec![actual_landed.clone()]);
+
+            let err = res.expect_err("occupied original name must not report Ok(true)");
+            let pe = err.downcast_ref::<PartialUndoError>().expect("typed PartialUndoError");
+            assert_eq!(pe.rename_issues[0].kind, UndoIssueKind::OriginalNameOccupied);
+            let phase = super::phase_from_worker_result(Err(err));
+            assert!(matches!(phase, OpPhase::Failed(ref msg) if msg.contains(&actual_landed.display().to_string()) && msg.contains("[recovery:")));
+        }
+
+        // 2. Denied rename (`ERROR_SHARING_VIOLATION`)
+        {
+            let case = root.join("sc_denied_rename");
+            let (orig_dir, moved_dir) = (case.join("orig"), case.join("moved"));
+            std::fs::create_dir_all(&orig_dir).unwrap();
+            std::fs::create_dir_all(&moved_dir).unwrap();
+
+            let orig_src = orig_dir.join("rapor.txt");
+            let moved_dst = moved_dir.join("rapor (2).txt");
+            std::fs::write(&moved_dst, b"RESTORED-DENIED-2").unwrap();
+
+            let actual_landed = orig_dir.join("rapor (2).txt");
+            let lock_target = actual_landed.clone();
+            let held_handle: Arc<Mutex<Option<std::fs::File>>> = Arc::new(Mutex::new(None));
+            let hh = held_handle.clone();
+            let t = Arc::new(Tracker::new(
+                Box::new(move |_, _, _| {
+                    let mut guard = hh.lock().unwrap();
+                    if guard.is_none() && lock_target.is_file() {
+                        *guard = std::fs::OpenOptions::new().read(true).share_mode(1 | 2).open(&lock_target).ok();
+                    }
+                }),
+                Arc::new(AtomicBool::new(false)),
+            ));
+            let landed = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+            let marker = Arc::new(Mutex::new(None::<PathBuf>));
+
+            let res = super::execute_tracked_transfer_worker(
+                Transfer::Move,
+                std::slice::from_ref(&moved_dst),
+                &orig_dir,
+                true,
+                Verify::Full,
+                0,
+                false,
+                true,
+                &t,
+                &landed,
+                &marker,
+                Some(super::make_undo_post_pairs(vec![(orig_src.clone(), moved_dst.clone())])),
+                rf_win::fastcopy::same_volume_paths,
+            );
+            drop(held_handle.lock().unwrap().take());
+            assert!(!orig_src.exists());
+            assert_eq!(std::fs::read(&actual_landed).unwrap(), b"RESTORED-DENIED-2");
+            let phase = super::phase_from_worker_result(res);
+            assert!(matches!(phase, OpPhase::Failed(ref msg) if msg.contains(&actual_landed.display().to_string())));
+        }
+
+        // 3. Simulated mixed-volume mid-undo cancellation
+        {
+            let case = root.join("sc_mixed_vol_cancel");
+            let orig_dir = case.join("vol_a_orig");
+            let same_stage = case.join("vol_a_stage");
+            let cross_stage = case.join("vol_b_stage");
+            std::fs::create_dir_all(&orig_dir).unwrap();
+            std::fs::create_dir_all(&same_stage).unwrap();
+            std::fs::create_dir_all(&cross_stage).unwrap();
+
+            let orig_a = orig_dir.join("same.txt");
+            let moved_a = same_stage.join("same (2).txt");
+            let orig_b = orig_dir.join("cross.bin");
+            let moved_b = cross_stage.join("cross (2).bin");
+            let big_b = vec![0x33u8; 16 << 20];
+            std::fs::write(&moved_a, b"SAME-VOL-ITEM").unwrap();
+            std::fs::write(&moved_b, &big_b).unwrap();
+
+            let cancel_flag = Arc::new(AtomicBool::new(false));
+            let cf = cancel_flag.clone();
+            let t = Arc::new(Tracker::new(
+                Box::new(move |_, _, name| {
+                    if name.as_deref() == Some("cross (2).bin") {
+                        cf.store(true, Ordering::Relaxed);
+                    }
+                }),
+                cancel_flag,
+            ));
+            let landed = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+            let marker = Arc::new(Mutex::new(None::<PathBuf>));
+            let is_same_vol = simulated_same_vol(cross_stage.clone());
+
+            let res = super::execute_tracked_transfer_worker(
+                Transfer::Move,
+                &[moved_a.clone(), moved_b.clone()],
+                &orig_dir,
+                true,
+                Verify::Full,
+                0,
+                false,
+                true,
+                &t,
+                &landed,
+                &marker,
+                Some(super::make_undo_post_pairs(vec![(orig_a.clone(), moved_a.clone()), (orig_b.clone(), moved_b.clone())])),
+                is_same_vol,
+            );
+            assert_eq!(std::fs::read(&orig_a).unwrap(), b"SAME-VOL-ITEM");
+            assert_eq!(std::fs::read(&moved_b).unwrap(), big_b);
+            let phase = super::phase_from_worker_result(res);
+            assert!(matches!(phase, OpPhase::Failed(ref msg) if msg.contains("Partial undo (cancelled") && msg.contains(&moved_b.display().to_string())));
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

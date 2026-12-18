@@ -207,10 +207,24 @@ pub fn recycle(paths: &[PathBuf], tracker: &Arc<Tracker>) -> Vec<PathBuf> {
         return all();
     }
 
+    recycle_to_bin_dir(paths, &sizes, &bin, true, tracker)
+}
+
+/// Moves `paths` into `bin` using Windows' v2 `$I`/`$R` Recycle Bin format, recording `(original, $R_path)`
+/// pairs on `tracker.results` and returning any items that could not be renamed. Extracted so unit tests
+/// can exercise full recycle + `recycle::restore_moved` hash roundtrips inside an isolated synthetic bin
+/// without modifying the user's real `$Recycle.Bin`.
+pub(crate) fn recycle_to_bin_dir(
+    paths: &[PathBuf],
+    sizes: &[u64],
+    bin: &Path,
+    notify_shell: bool,
+    tracker: &Arc<Tracker>,
+) -> Vec<PathBuf> {
     let mut rest = Vec::new();
     let deleted = now_filetime();
     let mut seed = deleted ^ (std::process::id() as u64).rotate_left(32);
-    for (i, (p, &size)) in paths.iter().zip(&sizes).enumerate() {
+    for (i, (p, &size)) in paths.iter().zip(sizes).enumerate() {
         if tracker.cancel.load(Ordering::Relaxed) {
             rest.extend_from_slice(&paths[i..]);
             break;
@@ -218,16 +232,18 @@ pub fn recycle(paths: &[PathBuf], tracker: &Arc<Tracker>) -> Vec<PathBuf> {
         (tracker.on_progress)(paths.len() as u32, i as u32, p.file_name().map(|n| n.to_string_lossy().into_owned()));
         let original = p.to_string_lossy();
         let original = original.strip_prefix(r"\\?\").unwrap_or(&original).to_string();
-        match recycle_one(p, &original, size, deleted, &bin, &mut seed) {
+        match recycle_one(p, &original, size, deleted, bin, &mut seed) {
             Some(r) => {
-                notify_gone(p, r.is_dir);
+                if notify_shell {
+                    notify_gone(p, r.is_dir);
+                }
                 tracker.results.lock().unwrap().push((p.clone(), r.path));
             }
             None => rest.push(p.clone()),
         }
     }
     (tracker.on_progress)(paths.len() as u32, (paths.len() - rest.len()) as u32, None);
-    if rest.len() < paths.len() {
+    if notify_shell && rest.len() < paths.len() {
         notify_bin();
     }
     rest
@@ -438,6 +454,62 @@ mod tests {
         assert_eq!(drive_root(Path::new(r"c:\a")), Some(r"C:\".into()));
         assert_eq!(drive_root(Path::new(r"\\?\D:\a")), Some(r"D:\".into()));
         assert_eq!(drive_root(Path::new(r"\\server\share\a")), None);
+    }
+
+    /// Astra-02: Isolated synthetic `$Recycle.Bin` roundtrip (`recycle_to_bin_dir` -> `recycle::restore_moved`)
+    /// verifying v2 `$I`/`$R` record integrity and bit-for-bit SHA-256 preservation across nested
+    /// Unicode/Arabic and binary files without touching the host user's real `$Recycle.Bin`.
+    #[test]
+    fn recycle_and_restore_roundtrip_preserves_sha256_hashes() {
+        use sha2::{Digest, Sha256};
+
+        fn sha256_of(p: &Path) -> [u8; 32] {
+            Sha256::digest(std::fs::read(p).unwrap()).into()
+        }
+
+        let root = std::env::temp_dir().join(format!("rf-astra02-recycle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let work = root.join("workspace");
+        let bin = root.join("synthetic_bin");
+        std::fs::create_dir_all(work.join("مشروع/sub")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+
+        let f_ar = work.join("مشروع/تقرير_مهم.pdf");
+        let f_nested = work.join("مشروع/sub/binary.dat");
+        let f_lone = work.join("standalone_note.txt");
+        let payload_bin: Vec<u8> = (0..262_144u32).map(|i| ((i.wrapping_mul(73)) ^ (i >> 5)) as u8).collect();
+        std::fs::write(&f_ar, "محتوى عربي حساس للاختبار الاصطناعي".as_bytes()).unwrap();
+        std::fs::write(&f_nested, &payload_bin).unwrap();
+        std::fs::write(&f_lone, b"standalone synthetic content").unwrap();
+
+        let expected_hashes = [
+            (f_ar.clone(), sha256_of(&f_ar)),
+            (f_nested.clone(), sha256_of(&f_nested)),
+            (f_lone.clone(), sha256_of(&f_lone)),
+        ];
+
+        let targets = vec![work.join("مشروع"), f_lone.clone()];
+        let sizes: Vec<u64> = targets.iter().map(|p| size_of_parallel(p)).collect();
+        let expected_bin_bytes: u64 = sizes.iter().sum();
+
+        let tracker = Arc::new(Tracker::new(Box::new(|_, _, _| {}), Default::default()));
+        let rest = recycle_to_bin_dir(&targets, &sizes, &bin, false, &tracker);
+        assert!(rest.is_empty(), "all synthetic targets recycled cleanly: {rest:?}");
+        assert!(!work.join("مشروع").exists() && !f_lone.exists(), "originals moved out of workspace");
+        assert_eq!(held_in(&bin), Some(expected_bin_bytes), "$I v2 records report exact recycled byte total");
+
+        let pairs = tracker.results.lock().unwrap().clone();
+        assert_eq!(pairs.len(), 2);
+        let restored = crate::recycle::restore_moved(&pairs, &|| false);
+        assert_eq!(restored, crate::recycle::Restored { done: 2, gone: 0, taken: Vec::new() });
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 0, "both $R items and $I records cleaned from bin");
+
+        for (path, before_sha) in &expected_hashes {
+            assert!(path.is_file(), "restored file exists: {}", path.display());
+            assert_eq!(&sha256_of(path), before_sha, "SHA-256 mismatch after recycle/restore for {}", path.display());
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A folder of files goes to the real bin and comes back with Windows' own restore. Changes the user's Recycle Bin (one

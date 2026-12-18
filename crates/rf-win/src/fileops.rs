@@ -89,7 +89,10 @@ fn needs_shell(op: Op) -> anyhow::Result<()> {
 
 /// Copies `sources` into `dest_dir` with the shell's engine and the given FOF_* flags (no undo
 /// record unless the flags ask for one).
+///
+/// Guarded upfront by [`refuse_into_own_folder`] before [`needs_shell`] or `IFileOperation` starts.
 pub fn shell_copy(sources: &[PathBuf], dest_dir: &Path, flags: u32) -> anyhow::Result<()> {
+    refuse_into_own_folder(sources, dest_dir)?;
     needs_shell(Op::Copy)?;
     let (sources, dest_dir) = (sources.to_vec(), dest_dir.to_path_buf());
     engine(Op::Copy, move |life| {
@@ -107,6 +110,7 @@ pub fn shell_copy(sources: &[PathBuf], dest_dir: &Path, flags: u32) -> anyhow::R
 
 /// Copy or move into `dest_dir`. Pasting into the same folder makes "x - Kopya" names.
 pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path) -> anyhow::Result<bool> {
+    refuse_into_own_folder(sources, dest_dir)?;
     let same_dir = sources.iter().all(|s| s.parent() == Some(dest_dir));
     if kind == Transfer::Move && same_dir {
         return Ok(true); // moving onto itself: no-op
@@ -744,13 +748,25 @@ pub fn refuse_into_own_folder(sources: &[PathBuf], dest_dir: &Path) -> anyhow::R
 
 /// `transfer` with in-app progress (no shell progress window).
 pub fn transfer_tracked(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
+    transfer_tracked_opts(kind, sources, dest_dir, tracker, false)
+}
+
+/// `transfer_tracked` with optional explicit `FOF_RENAMEONCOLLISION` so non-clobbering undo moves
+/// cannot overwrite pre-existing occupants (`B02-11`).
+pub fn transfer_tracked_opts(
+    kind: Transfer,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    tracker: Arc<Tracker>,
+    rename_on_collision: bool,
+) -> anyhow::Result<bool> {
     refuse_into_own_folder(sources, dest_dir)?;
     let same_dir = sources.iter().all(|s| s.parent() == Some(dest_dir));
     if kind == Transfer::Move && same_dir {
         return Ok(true);
     }
     let mut flags = FOF_ALLOWUNDO.0 as u32 | FOF_NOCONFIRMMKDIR.0 as u32 | FOFX_ADDUNDORECORD.0 | FOF_SILENT.0 as u32;
-    if same_dir {
+    if same_dir || rename_on_collision {
         flags |= FOF_RENAMEONCOLLISION.0 as u32;
     }
     transfer_through_engine(kind, sources, dest_dir, flags, tracker)
@@ -1204,5 +1220,63 @@ mod tests {
         assert_eq!(r, Ok(true));
         assert!(renamed);
         assert!(!super::probe::opened(&seen, "OperationStatusWindow"), "the engine showed its progress window: {seen:?}");
+    }
+
+    #[test]
+    fn shell_copy_refuses_self_descendant_and_junction_before_engine_starts() {
+        use windows::Win32::UI::Shell::{FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_SILENT};
+
+        let d = scratch("astra13-shell-copy");
+        let a = d.join("a");
+        let sub = a.join("sub");
+        let ab = d.join("ab");
+        let other = d.join("other");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&ab).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(a.join("payload.txt"), b"must-not-recurse").unwrap();
+
+        let junction = other.join("alias_into_a");
+        let mk = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&sub)
+            .output()
+            .unwrap();
+        assert!(mk.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&mk.stderr));
+
+        let quiet_flags = (FOF_SILENT.0 | FOF_NOCONFIRMATION.0 | FOF_NOCONFIRMMKDIR.0 | FOF_NOERRORUI.0) as u32;
+
+        guard::with_no_shell(|| {
+            for bad_dest in [
+                a.clone(),
+                sub.clone(),
+                sub.join("nonexistent_deeper"),
+                junction.clone(),
+                junction.join("nonexistent_via_junction"),
+            ] {
+                let err = shell_copy(std::slice::from_ref(&a), &bad_dest, quiet_flags)
+                    .expect_err(&format!("must refuse {}", bad_dest.display()));
+                assert_eq!(
+                    err.downcast_ref::<IntoOwnFolder>(),
+                    Some(&IntoOwnFolder { folder: a.clone() }),
+                    "expected IntoOwnFolder before shell check for {}, got {err:#}",
+                    bad_dest.display()
+                );
+            }
+
+            let err = shell_copy(std::slice::from_ref(&a), &ab, quiet_flags).expect_err("no shell");
+            assert_eq!(err.downcast_ref::<NoShellEngine>().map(|n| n.op), Some(Op::Copy));
+        });
+
+        for bad_dest in [a.clone(), sub.clone(), sub.join("new_child"), junction.clone(), junction.join("new_via_j")] {
+            let err = shell_copy(std::slice::from_ref(&a), &bad_dest, quiet_flags).unwrap_err();
+            assert!(err.downcast_ref::<IntoOwnFolder>().is_some(), "{err:#}");
+        }
+        assert!(!sub.join("a").exists() && !sub.join("new_child").exists() && !junction.join("new_via_j").exists());
+        assert_eq!(std::fs::read(a.join("payload.txt")).unwrap(), b"must-not-recurse");
+
+        let _ = std::process::Command::new("cmd").args(["/C", "rmdir"]).arg(&junction).output();
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

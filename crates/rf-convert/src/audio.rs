@@ -602,8 +602,13 @@ pub struct FlacSink<W: Write + Seek> {
 
 impl<W: Write + Seek> FlacSink<W> {
     pub fn new(mut w: W, rate: u32, channels: u16, bits: u8) -> anyhow::Result<Self> {
-        ensure!(matches!(bits, 16 | 24) && (1..=8).contains(&channels), "a FLAC of {channels} channels and {bits} bits is not made");
+        use flacenc::error::Verify;
+        ensure!(
+            matches!(bits, 16 | 24) && (1..=8).contains(&channels) && (1..=655_350).contains(&rate),
+            "a FLAC of {rate} Hz, {channels} channels and {bits} bits is not made"
+        );
         let info = flacenc::component::StreamInfo::new(rate as usize, channels as usize, bits as usize).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        info.verify().map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         // "fLaC", then one metadata block (the last): the stream info, with its numbers still to come
         w.write_all(b"fLaC")?;
         w.write_all(&[0x80, 0, 0, 34])?;
@@ -628,7 +633,8 @@ impl<W: Write + Seek> FlacSink<W> {
         use flacenc::error::Verify;
         use flacenc::source::{Fill, FrameBuf};
         let samples: Vec<i32> = self.pending.drain(..frames * self.channels).collect();
-        let mut fb = FrameBuf::with_size(self.channels, frames).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
+        let mut fb = FrameBuf::with_size(self.channels, frames.max(flacenc::constant::MIN_BLOCK_SIZE))
+            .map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         fb.fill_interleaved(&samples).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         self.ctx.fill_interleaved(&samples).map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
         let config = self.config.clone().into_verified().map_err(|e| anyhow::anyhow!("FLAC: {e:?}"))?;
@@ -656,7 +662,7 @@ impl<W: Write + Seek> PcmSink for FlacSink<W> {
         if rest > 0 {
             self.encode(rest)?;
         }
-        // the stream info: block sizes, frame sizes unknown (0), rate, channels, bits, length, and the sum of the samples
+        // the stream info: block sizes, frame sizes unknown (0), rate, channels, bits, length, and MD5
         let mut si = Vec::with_capacity(34);
         si.extend_from_slice(&self.block.to_be_bytes());
         si.extend_from_slice(&self.block.to_be_bytes());
@@ -909,6 +915,140 @@ mod tests {
         assert_eq!((tag.title().as_deref(), tag.artist().as_deref()), (Some("Song"), Some("Artist")));
         // the sound is still all there after the tag was written
         assert!(decode_all(&flac).0.len() > 40_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Astra 10: Exercises isolated FLAC boundary conditions, parameter validation errors,
+    /// corrupt/truncated decode boundaries, and multi-channel 24-bit signals driving all
+    /// enabled `flacenc 0.5.1` coding paths (`Constant`, `Verbatim`, `Fixed`, and `Lpc`
+    /// `heapless::Vec<*, MAX_LPC_ORDER>` / UTF-8-like frame headers).
+    #[test]
+    fn flac_boundary_and_error_cases_exercise_flacenc_lpc_and_reject_invalid_params() {
+        let dir = tmp("flac-astra10");
+
+        // 1. Invalid channel counts, bit depths, and out-of-spec sample rates are cleanly rejected:
+        for (rate, ch, bits) in [
+            (44_100, 0, 16),
+            (44_100, 9, 16),
+            (44_100, 2, 8),
+            (44_100, 2, 12),
+            (44_100, 2, 32),
+            (0, 2, 16),
+            (1_000_000, 2, 16), // > FLAC max sample rate 655,350 Hz
+        ] {
+            assert!(
+                FlacSink::new(Cursor::new(Vec::new()), rate, ch, bits).is_err(),
+                "expected Err for invalid FLAC params ({rate}, {ch}, {bits})"
+            );
+        }
+
+        // 2. Boundary: 0 samples written -> valid 42-byte fLaC + STREAMINFO header, no panic:
+        {
+            let mut cur = Cursor::new(Vec::new());
+            let sink = Box::new(FlacSink::new(&mut cur, 48_000, 2, 24).unwrap());
+            sink.finish().unwrap();
+            let bytes = cur.into_inner();
+            assert_eq!(&bytes[..4], b"fLaC");
+            assert_eq!(bytes.len(), 42);
+        }
+
+        // 3. Boundary: 1-sample frame, exact `FLAC_BLOCK` (4096), and `FLAC_BLOCK + 1` (4097) frames:
+        for &frames in &[1usize, FLAC_BLOCK, FLAC_BLOCK + 1] {
+            let mut samples = Vec::with_capacity(frames * 2);
+            for i in 0..frames {
+                let t = i as f32 / 48_000.0;
+                // Chirp + harmonic + full-scale clamp boundary [-1.0, +1.0]
+                let l = ((2.0 * std::f32::consts::PI * (220.0 + 1800.0 * t) * t).sin() * 0.85
+                    + (2.0 * std::f32::consts::PI * 3300.0 * t).cos() * 0.25)
+                    .clamp(-1.0, 1.0);
+                let r = if i == 0 { -1.0 } else if i + 1 == frames { 1.0 } else { -l * 0.5 };
+                samples.push(l);
+                samples.push(r);
+            }
+            let flac_path = dir.join(format!("boundary_{frames}.flac"));
+            {
+                let mut sink = Box::new(FlacSink::new(File::create(&flac_path).unwrap(), 48_000, 2, 24).unwrap());
+                sink.write(&samples).unwrap();
+                sink.finish().unwrap();
+            }
+            let (decoded, rate, ch) = decode_all(&flac_path);
+            assert_eq!((rate, ch), (48_000, 2));
+            assert_eq!(decoded.len(), frames * 2, "frame count mismatch for {frames}");
+        }
+
+        // 4a. Maximum 8-channel (7.1) 24-bit multi-block encoding exercising Constant (DC),
+        //     Fixed, and high-order QLPC subframes with dither across 9,000 frames (72,000 samples):
+        let frames_8ch = FLAC_BLOCK * 2 + 808; // 9,000 frames -> 3 FLAC frames
+        let mut multi = Vec::with_capacity(frames_8ch * 8);
+        let mut lfsr: u32 = 0xACE1_2468;
+        for i in 0..frames_8ch {
+            let t = i as f32 / 44_100.0;
+            lfsr ^= lfsr << 13;
+            lfsr ^= lfsr >> 17;
+            lfsr ^= lfsr << 5;
+            let dither = ((lfsr & 0xFFFF) as f32 / 32768.0 - 1.0) * 0.005;
+            let lpc_wave = (2.0 * std::f32::consts::PI * 440.0 * t).sin() * 0.45
+                + (2.0 * std::f32::consts::PI * 1320.0 * t).sin() * 0.25
+                + (2.0 * std::f32::consts::PI * 2970.0 * t).cos() * 0.15;
+            let chirp = (2.0 * std::f32::consts::PI * (300.0 + 1200.0 * t) * t).sin() * 0.5;
+            multi.push(0.0); // ch0: Constant zero subframe
+            multi.push(0.25); // ch1: Constant non-zero DC subframe
+            multi.push(lpc_wave); // ch2: Multi-tone harmonic (QLPC subframe)
+            multi.push(-lpc_wave * 0.8); // ch3: Inverted harmonic (QLPC subframe)
+            multi.push((lpc_wave * 0.5 + dither).clamp(-0.99, 0.99)); // ch4: Dithered harmonic (high-order QLPC)
+            multi.push(chirp); // ch5: Swept frequency chirp (Fixed / QLPC)
+            multi.push(((2.0 * std::f32::consts::PI * 880.0 * t).sin() * 0.6).clamp(-0.99, 0.99)); // ch6: 880 Hz tone
+            multi.push((chirp * 0.7 - dither).clamp(-0.99, 0.99)); // ch7: Chirp + dither (QLPC)
+        }
+        let flac_8ch = dir.join("multi_8ch_24bit.flac");
+        {
+            let mut sink = Box::new(FlacSink::new(File::create(&flac_8ch).unwrap(), 44_100, 8, 24).unwrap());
+            for chunk in multi.chunks(1111 * 8) {
+                sink.write(chunk).unwrap();
+            }
+            sink.finish().unwrap();
+        }
+        let (dec8, r8, c8) = decode_all(&flac_8ch);
+        assert_eq!((r8, c8), (44_100, 8));
+        assert_eq!(dec8.len(), multi.len());
+        let max_err = multi
+            .iter()
+            .zip(dec8.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_err < 1e-5, "24-bit 8ch FLAC lossless quantization error too high: {max_err}");
+
+        // 4b. High-entropy uncompressible 8-channel 24-bit white-noise block exercising `Verbatim` subframes:
+        let verbatim_frames = 64usize;
+        let mut noise_8ch = Vec::with_capacity(verbatim_frames * 8);
+        for _ in 0..(verbatim_frames * 8) {
+            lfsr ^= lfsr << 13;
+            lfsr ^= lfsr >> 17;
+            lfsr ^= lfsr << 5;
+            noise_8ch.push(((lfsr & 0xFFFF) as f32 / 32768.0 - 1.0) * 0.75);
+        }
+        let flac_verb = dir.join("verbatim_8ch_24bit.flac");
+        {
+            let mut sink = Box::new(FlacSink::new(File::create(&flac_verb).unwrap(), 48_000, 8, 24).unwrap());
+            sink.write(&noise_8ch).unwrap();
+            sink.finish().unwrap();
+        }
+        let (dec_verb, rv, cv) = decode_all(&flac_verb);
+        assert_eq!((rv, cv), (48_000, 8));
+        assert_eq!(dec_verb.len(), noise_8ch.len());
+
+        // 5. Truncated / corrupted FLAC files fail cleanly without panicking:
+        let valid_bytes = std::fs::read(&flac_8ch).unwrap();
+        for (name, slice) in [
+            ("magic_only.flac", &b"fLaC"[..]),
+            ("truncated_streaminfo.flac", &valid_bytes[..20]),
+            ("header_no_frames.flac", &valid_bytes[..42]),
+        ] {
+            let bad = dir.join(name);
+            std::fs::write(&bad, slice).unwrap();
+            assert!(AudioReader::open(&bad).is_err(), "{name} must return Err, not panic");
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

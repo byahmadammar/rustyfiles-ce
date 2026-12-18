@@ -630,7 +630,9 @@ fn legal_chars(comp: &str) -> String {
 /// that denote the archive root (`./`, empty). Errors on anything that could escape the target.
 fn sanitize(name: &str) -> Result<Option<PathBuf>> {
     let n = name.replace('\\', "/");
-    if n.starts_with('/') {
+    let bytes = n.as_bytes();
+    let has_drive_root = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes.len() == 2 || bytes[2] == b'/');
+    if n.starts_with('/') || has_drive_root {
         bail!(crate::tr::tr("Güvensiz arşiv girdisi (mutlak yol): {name}").replace("{name}", &name));
     }
     let mut out = PathBuf::new();
@@ -3278,8 +3280,9 @@ mod tests {
         assert!(sanitize("/etc/passwd").is_err());
         assert!(sanitize("a\\..\\b").is_err());
         assert!(sanitize(".. /x").is_err());
-        // (no drive prefix and no stream is written: the colon becomes an underscore, so both stay inside the target)
-        assert_eq!(sanitize("C:/Windows/x").unwrap().unwrap(), PathBuf::from("C_").join("Windows").join("x"));
+        // Drive-root absolute paths must be rejected outright, while relative names with colons sanitize to '_'
+        assert!(sanitize("C:/Windows/x").is_err());
+        assert!(sanitize("C:\\Windows\\System32\\x").is_err());
         assert_eq!(sanitize("file.txt:stream").unwrap().unwrap(), PathBuf::from("file.txt_stream"));
         assert_eq!(sanitize("./a//b/").unwrap().unwrap(), PathBuf::from("a").join("b"));
         assert_eq!(sanitize("./").unwrap(), None);
