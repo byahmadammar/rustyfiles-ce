@@ -76,15 +76,15 @@ pub fn pin_loaded() -> usize {
 mod tests {
     use super::pin_loaded;
     use windows::Win32::Foundation::FreeLibrary;
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::core::w;
 
     #[test]
     fn a_pinned_module_stays_loaded_after_its_last_free_library() {
         unsafe {
             // a system DLL a test process has no other use for (the same one twice: its count is 2 before the pin)
-            let m = LoadLibraryW(w!("mscms.dll")).expect("mscms.dll loads");
-            let _ = LoadLibraryW(w!("mscms.dll"));
+            let m = crate::dll_guard::load_system(w!("mscms.dll")).expect("mscms.dll loads");
+            let _ = crate::dll_guard::load_system(w!("mscms.dll"));
             assert!(pin_loaded() > 0 || GetModuleHandleW(w!("mscms.dll")).is_ok());
             // pinning again finds nothing new to pin among the same modules
             let again = pin_loaded();

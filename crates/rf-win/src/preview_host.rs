@@ -536,17 +536,17 @@ type MfpCreate = unsafe extern "system" fn(
 /// Media Foundation is loaded on the first Play, not at start-up: linking MFPCreateMediaPlayer
 /// statically made every launch load mfplay.dll and mfplat.dll. Also runs MFStartup once.
 fn mf_create() -> Option<MfpCreate> {
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::GetProcAddress;
     use windows::core::s;
     static F: std::sync::OnceLock<Option<MfpCreate>> = std::sync::OnceLock::new();
     *F.get_or_init(|| unsafe {
-        let plat = LoadLibraryW(w!("mfplat.dll")).ok()?;
+        let plat = crate::dll_guard::load_system(w!("mfplat.dll")).ok()?;
         if let Some(startup) = GetProcAddress(plat, s!("MFStartup")) {
             // SAFETY: MFStartup(ULONG Version, DWORD dwFlags) -> HRESULT
             let startup: unsafe extern "system" fn(u32, u32) -> windows_core::HRESULT = std::mem::transmute(startup);
             let _ = startup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_FULL);
         }
-        let play = LoadLibraryW(w!("mfplay.dll")).ok()?;
+        let play = crate::dll_guard::load_system(w!("mfplay.dll")).ok()?;
         let f = GetProcAddress(play, s!("MFPCreateMediaPlayer"))?;
         // SAFETY: the documented signature (see MfpCreate)
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, MfpCreate>(f))

@@ -43,7 +43,7 @@ mod com {
 
     use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_NOINTERFACE, E_POINTER, ERROR_CANCELLED, HWND, S_FALSE, S_OK};
     use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree, IClassFactory, IClassFactory_Impl};
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::Shell::Common::{COMDLG_FILTERSPEC, ITEMIDLIST};
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyDescriptionList, IPropertyStore};
@@ -62,9 +62,10 @@ mod com {
     type DllGetClassObjectFn = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
 
     /// comdlg32.dll's own `DllGetClassObject` (our HKCU registration would otherwise point CoCreateInstance back at us).
+    /// Uses per-call `LOAD_LIBRARY_SEARCH_SYSTEM32` rather than mutating the host process's global DLL search order.
     fn comdlg32_class_object() -> Result<DllGetClassObjectFn> {
         unsafe {
-            let lib = LoadLibraryW(w!("comdlg32.dll"))?;
+            let lib = LoadLibraryExW(w!("comdlg32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
             let f = GetProcAddress(lib, windows::core::s!("DllGetClassObject")).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
             Ok(std::mem::transmute::<unsafe extern "system" fn() -> isize, DllGetClassObjectFn>(f))
         }
@@ -1063,7 +1064,15 @@ mod com {
             // (any DLL a test has no other use for, under the agent's name)
             std::fs::copy(r"C:\Windows\System32\mscms.dll", &fake).unwrap();
             let wide: Vec<u16> = fake.as_os_str().encode_wide().chain([0]).collect();
-            let lib = unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }.expect("the copy loads");
+            let lib = unsafe {
+                LoadLibraryExW(
+                    PCWSTR(wide.as_ptr()),
+                    None,
+                    windows::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+                        | LOAD_LIBRARY_SEARCH_SYSTEM32,
+                )
+            }
+            .expect("the copy loads");
             assert_eq!(hooked_by().as_deref(), Some("SecurityEv.dll"));
             let mut out: *mut c_void = std::ptr::null_mut();
             let hr = unsafe { DllGetClassObject(&FileOpenDialog, &IClassFactory::IID, &mut out) };

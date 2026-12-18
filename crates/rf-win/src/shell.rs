@@ -792,10 +792,10 @@ fn run_dialog_position(work: [i32; 4], dlg_w: i32, dlg_h: i32, dpi: u32, rtl: bo
 }
 
 fn resolve_run_file_dlg() -> Option<RunFileDlgFn> {
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows::core::{PCSTR, w};
     unsafe {
-        let hmod = GetModuleHandleW(w!("shell32.dll")).or_else(|_| LoadLibraryW(w!("shell32.dll"))).ok()?;
+        let hmod = GetModuleHandleW(w!("shell32.dll")).or_else(|_| crate::dll_guard::load_system(w!("shell32.dll"))).ok()?;
         let proc = GetProcAddress(hmod, PCSTR(RUN_FILE_DLG_ORDINAL as *const u8))?;
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, RunFileDlgFn>(proc))
     }

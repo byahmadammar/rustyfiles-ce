@@ -15,7 +15,20 @@
 use std::os::windows::process::CommandExt;
 use std::process::{Command, ExitCode};
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetDefaultDllDirectories(directory_flags: u32) -> i32;
+    fn SetDllDirectoryW(path_name: *const u16) -> i32;
+}
+
 fn main() -> ExitCode {
+    unsafe {
+        const EMPTY: [u16; 1] = [0];
+        if SetDllDirectoryW(EMPTY.as_ptr()) == 0 || SetDefaultDllDirectories(0x0000_0800) == 0 {
+            eprintln!("rustyfiles-launcher: fatal DLL search-order hardening failure");
+            return ExitCode::FAILURE;
+        }
+    }
     let Ok(me) = std::env::current_exe() else { return ExitCode::FAILURE };
     let update = me.with_file_name("Update.exe");
     if !update.exists() {

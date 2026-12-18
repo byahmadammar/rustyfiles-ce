@@ -62,10 +62,10 @@ type CreateReader = unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_v
 type CreateWriter = unsafe extern "system" fn(PCWSTR, *mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT;
 
 fn readwrite_proc(name: &'static [u8]) -> Result<unsafe extern "system" fn() -> isize> {
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::GetProcAddress;
     use windows::core::{PCSTR, w};
     static LIB: OnceLock<usize> = OnceLock::new();
-    let lib = *LIB.get_or_init(|| unsafe { LoadLibraryW(w!("mfreadwrite.dll")).map_or(0, |h| h.0 as usize) });
+    let lib = *LIB.get_or_init(|| crate::dll_guard::load_system(w!("mfreadwrite.dll")).map_or(0, |h| h.0 as usize));
     ensure!(lib != 0, "Media Foundation's reader and writer (mfreadwrite.dll) are not on this PC");
     let proc = unsafe { GetProcAddress(windows::Win32::Foundation::HMODULE(lib as *mut c_void), PCSTR(name.as_ptr())) };
     proc.ok_or_else(|| anyhow!("mfreadwrite.dll has no {}", String::from_utf8_lossy(&name[..name.len() - 1])))

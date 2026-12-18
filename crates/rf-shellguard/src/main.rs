@@ -46,7 +46,20 @@ impl Log {
     }
 }
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetDefaultDllDirectories(directory_flags: u32) -> i32;
+    fn SetDllDirectoryW(path_name: *const u16) -> i32;
+}
+
 fn main() -> ExitCode {
+    unsafe {
+        const EMPTY: [u16; 1] = [0];
+        if SetDllDirectoryW(EMPTY.as_ptr()) == 0 || SetDefaultDllDirectories(0x0000_0800) == 0 {
+            let _ = writeln!(console::out(), "rustyfiles-shellguard: fatal DLL search-order hardening failure");
+            return ExitCode::FAILURE;
+        }
+    }
     let args = match cli::parse(std::env::args_os().skip(1)) {
         Ok(a) => a,
         Err(e) => {

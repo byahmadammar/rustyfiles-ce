@@ -197,6 +197,10 @@ fn parent_of(args: &[String]) -> Option<u32> {
 
 /// directlook.exe
 pub fn main() {
+    if let Err(e) = rf_win::dll_guard::harden_process_checked() {
+        eprintln!("directlook: fatal DLL search-order hardening failure: {e}");
+        std::process::exit(1);
+    }
     // (not in the installation folder: see `rf_win::ownfolder`)
     rf_win::ownfolder::leave();
     crate::install_panic_log();

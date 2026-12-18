@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
 
 use windows::Win32::Foundation::{HMODULE, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE};
 use windows::core::{GUID, s, w};
@@ -138,7 +138,7 @@ type OverlayCall = unsafe extern "system" fn(*mut GUID) -> u32;
 /// One of `powrprof.dll`'s two calls, looked up by name (see the module docs).
 fn overlay_call(name: windows::core::PCSTR) -> Option<OverlayCall> {
     unsafe {
-        let lib: HMODULE = LoadLibraryW(w!("powrprof.dll")).ok()?;
+        let lib: HMODULE = crate::dll_guard::load_system(w!("powrprof.dll")).ok()?;
         let f = GetProcAddress(lib, name)?;
         // SAFETY: both exports take one pointer to a GUID and return a Win32 error code
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, OverlayCall>(f))

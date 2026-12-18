@@ -138,7 +138,7 @@ pub fn restore_remembered_drives() -> Vec<(char, u32)> {
     // (in mpr.dll but not in the SDK's import library: looked up at run time)
     type Restore = unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> u32;
     let restore: Option<Restore> = unsafe {
-        windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!("mpr.dll"))
+        crate::dll_guard::load_system(windows::core::w!("mpr.dll"))
             .ok()
             .and_then(|m| windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("WNetRestoreSingleConnectionW")))
             .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Restore>(f))
@@ -227,7 +227,7 @@ pub fn sign_in(place: &SignInPlace) -> bool {
             // (in mpr.dll but not in the SDK's import library: looked up at run time, as in `restore_remembered_drives`)
             type Restore = unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> u32;
             let restore: Option<Restore> = unsafe {
-                windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!("mpr.dll"))
+                crate::dll_guard::load_system(windows::core::w!("mpr.dll"))
                     .ok()
                     .and_then(|m| windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("WNetRestoreSingleConnectionW")))
                     .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Restore>(f))

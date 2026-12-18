@@ -48,9 +48,9 @@ pub fn apply() {
         return;
     }
     unsafe {
-        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::Win32::System::LibraryLoader::GetProcAddress;
         use windows::core::{PCSTR, w};
-        let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else { return };
+        let Ok(ux) = crate::dll_guard::load_system(w!("uxtheme.dll")) else { return };
         // (an export without a name is asked for by its number in the low word of the name pointer)
         let set = GetProcAddress(ux, PCSTR(135usize as *const u8));
         let flush = GetProcAddress(ux, PCSTR(136usize as *const u8));

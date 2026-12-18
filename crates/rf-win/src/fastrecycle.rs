@@ -293,10 +293,10 @@ fn recycle_one(p: &Path, original: &str, size: u64, deleted: u64, bin: &Path, se
 /// the bin's "Empty Recycle Bin" command read. The shell's own recycle calls it. shell32.dll exports it by name, but neither the
 /// `windows` crate nor the SDK's shell32.lib has it, so it is looked up at run time.
 fn update_bin_icon() {
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows::core::{s, w};
     unsafe {
-        let module = GetModuleHandleW(w!("shell32.dll")).or_else(|_| LoadLibraryW(w!("shell32.dll")));
+        let module = GetModuleHandleW(w!("shell32.dll")).or_else(|_| crate::dll_guard::load_system(w!("shell32.dll")));
         let Ok(module) = module else { return };
         if let Some(f) = GetProcAddress(module, s!("SHUpdateRecycleBinIcon")) {
             let f: unsafe extern "system" fn() = std::mem::transmute(f);
