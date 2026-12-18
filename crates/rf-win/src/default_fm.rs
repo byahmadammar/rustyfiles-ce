@@ -1754,11 +1754,11 @@ mod tests {
             enable(ce_exe, &classes).unwrap();
             assert_eq!(
                 verb_command(&classes, &format!(r"{RECYCLE_BIN_CLSID}\shell\open")).as_deref(),
-                Some(r#""C:\CE\rustyfiles.exe" "shell:RecycleBinFolder""#)
+                Some(r#""C:\ce-b03-04\rustyfiles.exe" "shell:RecycleBinFolder""#)
             );
             assert_eq!(
                 verb_command(&classes, &format!(r"{THIS_PC_CLSID}\shell\open")).as_deref(),
-                Some(r#""C:\CE\rustyfiles.exe" "shell:MyComputerFolder""#)
+                Some(r#""C:\ce-b03-04\rustyfiles.exe" "shell:MyComputerFolder""#)
             );
             for ext in [".gz", ".bz2", ".xz", ".zst"] {
                 assert_eq!(CURRENT_USER.open(&fa_path).unwrap().get_string(ext).unwrap(), PROGID);

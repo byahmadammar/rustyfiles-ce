@@ -2594,6 +2594,10 @@ fn build_search_expr(pattern: &str, dirs_only: bool) -> (String, u32) {
 /// `WSS_VERIFY_SPECIFIC` Authenticode peer validation, pre-I/O local-drive enforcement, and
 /// caller-token NTFS ACL authorization (`search_stream`).
 pub fn search(pattern: &str, dirs_only: bool, max: usize) -> Vec<(PathBuf, bool)> {
+    search_with_hidden(pattern, dirs_only, false, max)
+}
+
+pub fn search_with_hidden(pattern: &str, dirs_only: bool, include_hidden: bool, max: usize) -> Vec<(PathBuf, bool)> {
     let trimmed = pattern.trim();
     if trimmed.is_empty() || max == 0 {
         return Vec::new();
@@ -2607,7 +2611,7 @@ pub fn search(pattern: &str, dirs_only: bool, max: usize) -> Vec<(PathBuf, bool)
         &SearchFilters::default(),
         SortKey::Path,
         false,
-        false,
+        include_hidden,
         cap,
         &|| false,
         &mut |batch| {
@@ -2634,7 +2638,7 @@ pub fn search(pattern: &str, dirs_only: bool, max: usize) -> Vec<(PathBuf, bool)
             &SearchFilters::default(),
             SortKey::Path,
             false,
-            false,
+            include_hidden,
             cap,
             &|| false,
             &mut |batch| {

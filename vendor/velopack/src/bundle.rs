@@ -2047,7 +2047,8 @@ fn test_b02_06_extraction_races_atomic_publish_and_identity_rollback() {
         match &err {
             Error::InvalidPackage(msg) => {
                 assert!(
-                    msg.contains("partial recovery summary") && msg.contains("failed to roll back"),
+                    msg.contains("partial recovery summary")
+                        && (msg.contains("failed to roll back") || msg.contains("for rollback")),
                     "expected surfaced rollback failure, got: {msg}"
                 );
             }

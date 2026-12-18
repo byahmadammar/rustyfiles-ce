@@ -319,9 +319,10 @@ fn search_disk(query: &str, mode: JumpMode, index_on: bool, include_hidden: bool
         return (entries, IndexHint::Ready);
     }
 
-    // Fallback: if rustyfiles' index is off or still building, Everything answers in milliseconds when running.
-    if rf_win::everything::available() {
-        let ev_hits = rf_win::everything::search(trimmed, dirs_only, 150);
+    // Fallback: if rustyfiles' index is off or still building, Everything answers in milliseconds when running
+    // (unless the user explicitly selected `SearchEnginePref::Native` only).
+    if crate::settings::search_engine() != crate::settings::SearchEnginePref::Native && rf_win::everything::available() {
+        let ev_hits = rf_win::everything::search_with_hidden(trimmed, dirs_only, include_hidden, 150);
         let out = ev_hits.into_iter().map(|(p, is_dir)| Entry::from_disk(p, is_dir)).collect();
         return (out, IndexHint::Ready);
     }

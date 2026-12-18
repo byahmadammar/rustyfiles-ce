@@ -1201,24 +1201,24 @@ impl StartView {
                         return;
                     }
                     (Target::Path { path, .. }, How::ShowInFolder) => {
-                        if quick_search::authorize_quick_search_path(item.origin, path).is_err() {
+                        let Ok(verified) = quick_search::authorize_quick_search_path(item.origin, path) else {
                             return;
-                        }
-                        self.show_app_location(path.clone(), cx);
+                        };
+                        self.show_app_location(verified, cx);
                     }
                     (Target::Path { path, dir: true }, How::Open) => {
-                        if quick_search::authorize_quick_search_path(item.origin, path).is_err() {
+                        let Ok(verified) = quick_search::authorize_quick_search_path(item.origin, path) else {
                             return;
-                        }
+                        };
                         Self::let_it_come_forward();
-                        super::actions::run_rustyfiles(vec![path.display().to_string()]);
+                        super::actions::run_rustyfiles(vec![verified.display().to_string()]);
                         self.finish(cx);
                     }
                     (Target::Path { path, dir: false }, How::Open) => {
-                        if quick_search::authorize_quick_search_path(item.origin, path).is_err() {
+                        let Ok(verified) = quick_search::authorize_quick_search_path(item.origin, path) else {
                             return;
-                        }
-                        Self::open_in_shell(path.clone());
+                        };
+                        Self::open_in_shell(verified);
                         self.finish(cx);
                     }
                     (Target::Url { url }, _) => {

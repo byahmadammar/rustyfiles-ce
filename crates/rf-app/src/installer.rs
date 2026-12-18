@@ -1633,6 +1633,244 @@ mod tests {
         super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
         assert_eq!(snapshot_hkcu_tree(&hive).unwrap(), upstream_baseline);
 
+        // Scenario 3: Clean hive opt-in -> rollback exact before/after equality
+        let _ = CURRENT_USER.remove_tree(&hive);
+        CURRENT_USER.create(&classes).unwrap();
+        let clean_baseline = snapshot_hkcu_tree(&hive).unwrap();
+
+        rf_win::default_fm::enable(&ce_exe_s, &classes).unwrap();
+        rf_win::dialog_reg::enable_for_owner(&ce_dll_s, &ce_exe_s, &classes).unwrap();
+        CURRENT_USER
+            .create(&winlogon)
+            .unwrap()
+            .set_string("Shell", format!("\"{}\"", ce_guard.display()))
+            .unwrap();
+        rf_win::dialogs::set_run_value_in_for_exe(&run_key, "DirectLook", &ce_dl, &["--background"], true).unwrap();
+        rf_win::dialogs::set_run_value_in_for_exe(
+            &run_key,
+            rf_win::dialogs::RUN_VALUE,
+            &ce_exe,
+            &["--background"],
+            true,
+        )
+        .unwrap();
+
+        super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
+        CURRENT_USER.open(&hive).unwrap().remove_tree("Winlogon").ok();
+        CURRENT_USER.open(&hive).unwrap().remove_tree("Run").ok();
+        assert_eq!(
+            snapshot_hkcu_tree(&hive).unwrap(),
+            clean_baseline,
+            "clean hive opt-in followed by uninstall must return Classes & vendor state to exact baseline"
+        );
+
+        // Scenario 4: Changed handler after CE opt-in (user switches to OneCommander / OtherDialog)
+        rf_win::default_fm::enable(&ce_exe_s, &classes).unwrap();
+        rf_win::dialog_reg::enable_for_owner(&ce_dll_s, &ce_exe_s, &classes).unwrap();
+
+        let oc_cmd = r#""C:\Tools\OneCommander\OneCommander.exe" "%1""#;
+        let cbase = CURRENT_USER.create(&classes).unwrap();
+        cbase.create(r"Folder\shell\open\command").unwrap().set_string("", oc_cmd).unwrap();
+        cbase
+            .create(r"CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\shell\open\command")
+            .unwrap()
+            .set_string("", oc_cmd)
+            .unwrap();
+        cbase
+            .create(r"CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}\InprocServer32")
+            .unwrap()
+            .set_string("", r"C:\Tools\OtherDialog.dll")
+            .unwrap();
+
+        super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
+
+        assert_eq!(
+            cbase.open(r"Folder\shell\open\command").unwrap().get_string("").unwrap(),
+            oc_cmd,
+            "changed Folder\\shell\\open handler must survive CE uninstall"
+        );
+        assert_eq!(
+            cbase
+                .open(r"CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\shell\open\command")
+                .unwrap()
+                .get_string("")
+                .unwrap(),
+            oc_cmd,
+            "changed RecycleBin CLSID handler must survive CE uninstall"
+        );
+        assert_eq!(
+            cbase
+                .open(r"CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}\InprocServer32")
+                .unwrap()
+                .get_string("")
+                .unwrap(),
+            r"C:\Tools\OtherDialog.dll",
+            "changed FileOpenDialog CLSID must survive CE uninstall"
+        );
+        assert!(
+            cbase.open(r"Folder\shell\explore\command").is_err(),
+            "unchanged CE Folder\\shell\\explore must be cleaned up"
+        );
+        assert!(
+            cbase.open(r"CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}").is_err(),
+            "unchanged CE FileSaveDialog CLSID must be cleaned up"
+        );
+
+        // Scenario 5: Cleanup error surfacing on write-denied disposable scratch subkey
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                string_sd: *const u16,
+                revision: u32,
+                out_sd: *mut *mut std::ffi::c_void,
+                out_size: *mut u32,
+            ) -> i32;
+            fn RegOpenKeyExW(
+                hkey: isize,
+                subkey: *const u16,
+                options: u32,
+                sam_desired: u32,
+                out_key: *mut isize,
+            ) -> i32;
+            fn RegSetKeySecurity(hkey: isize, sec_info: u32, sd: *mut std::ffi::c_void) -> i32;
+            fn RegCloseKey(hkey: isize) -> i32;
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn LocalFree(hmem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+        }
+        fn apply_dacl_to_hkcu_subkey(subkey: &str, sddl: &str) {
+            const HKEY_CURRENT_USER: isize = -0x7FFF_FFFFisize;
+            const WRITE_DAC: u32 = 0x0004_0000;
+            const DACL_SECURITY_INFORMATION: u32 = 0x0000_0004;
+            let wsub: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
+            let wsddl: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+            unsafe {
+                let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
+                assert_ne!(
+                    ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                        wsddl.as_ptr(),
+                        1,
+                        &mut sd,
+                        std::ptr::null_mut(),
+                    ),
+                    0
+                );
+                let mut hk: isize = 0;
+                assert_eq!(RegOpenKeyExW(HKEY_CURRENT_USER, wsub.as_ptr(), 0, WRITE_DAC, &mut hk), 0);
+                let rc = RegSetKeySecurity(hk, DACL_SECURITY_INFORMATION, sd);
+                let _ = RegCloseKey(hk);
+                let _ = LocalFree(sd);
+                assert_eq!(rc, 0);
+            }
+        }
+
+        cbase.create(r"Folder\shell\open\command").unwrap().set_string("", oc_cmd).unwrap();
+        rf_win::default_fm::enable(&ce_exe_s, &classes).unwrap();
+        let locked_subkey = format!(r"{classes}\Folder\shell\open\command");
+        apply_dacl_to_hkcu_subkey(&locked_subkey, "D:P(D;;0x0002;;;WD)(A;;0xF003D;;;WD)");
+        let err_res = super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false);
+        apply_dacl_to_hkcu_subkey(&locked_subkey, "D:(A;OICI;KA;;;WD)");
+        let err_msg = err_res.expect_err("registry write denial must surface an explicit cleanup Err").to_string();
+        assert!(err_msg.contains("default_fm cleanup:"), "expected default_fm cleanup error, got: {err_msg}");
+        super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
+
+        // Scenario 6: Pre-existing foreign siblings, empty keys, REG_EXPAND_SZ / REG_DWORD types,
+        // denied enumeration fail-closed, retryable cleanup, and changed arguments on same EXE
+        {
+            let _ = CURRENT_USER.remove_tree(&hive);
+            let cbase = CURRENT_USER.create(&classes).unwrap();
+            cbase
+                .create(r"Folder\shell\open")
+                .unwrap()
+                .set_expand_string("Icon", r"%SystemRoot%\explorer.exe,0")
+                .unwrap();
+            cbase
+                .create(r"Folder\shell\open\ddeexec")
+                .unwrap()
+                .set_string("", "[ViewFolder(\"%l\", %I, %S)]")
+                .unwrap();
+            cbase.create(r"Folder\shell\explore").unwrap();
+            cbase
+                .create(r"CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\InProcServer32")
+                .unwrap()
+                .set_expand_string("", r"%SystemRoot%\system32\shell32.dll")
+                .unwrap();
+            cbase
+                .create(r"CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}")
+                .unwrap()
+                .set_u32("Attributes", 0x2000_0000)
+                .unwrap();
+            cbase
+                .create(r"CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}\TreatAs")
+                .unwrap()
+                .set_string("", "{00000000-0000-0000-0000-000000000000}")
+                .unwrap();
+            let fo_inproc = cbase
+                .create(r"CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}\InprocServer32")
+                .unwrap();
+            fo_inproc.set_expand_string("", r"%SystemRoot%\System32\comdlg32.dll").unwrap();
+            fo_inproc.set_u32("CustomFlags", 77).unwrap();
+            cbase.create(r"CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}").unwrap();
+            cbase.create(".zip").unwrap();
+
+            let complex_baseline = snapshot_hkcu_tree(&hive).unwrap();
+            rf_win::default_fm::enable(&ce_exe_s, &classes).unwrap();
+            rf_win::dialog_reg::enable_for_owner(&ce_dll_s, &ce_exe_s, &classes).unwrap();
+            assert_ne!(snapshot_hkcu_tree(&hive).unwrap(), complex_baseline);
+
+            let enum_denied_key = format!(
+                r"{classes}\CLSID\{{52205fd8-5dfb-447d-801a-d0b52f2e83e1}}\shell\opennewwindow"
+            );
+            apply_dacl_to_hkcu_subkey(&enum_denied_key, "D:P(D;;0x0009;;;WD)(A;;0xF0036;;;WD)");
+            let snap_denied = snapshot_hkcu_tree(&hive);
+            let cleanup_denied =
+                super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false);
+            apply_dacl_to_hkcu_subkey(&enum_denied_key, "D:(A;OICI;KA;;;WD)");
+
+            assert!(snap_denied.is_err());
+            assert!(cleanup_denied.is_err());
+
+            super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
+            assert_eq!(snapshot_hkcu_tree(&hive).unwrap(), complex_baseline);
+            super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
+            assert_eq!(snapshot_hkcu_tree(&hive).unwrap(), complex_baseline);
+
+            // 6b. Changed arguments on the SAME CE EXE & changed ThreadingModel on CE's DLL:
+            let _ = CURRENT_USER.remove_tree(&hive);
+            let cbase = CURRENT_USER.create(&classes).unwrap();
+            rf_win::default_fm::enable(&ce_exe_s, &classes).unwrap();
+            rf_win::dialog_reg::enable_for_owner(&ce_dll_s, &ce_exe_s, &classes).unwrap();
+
+            let custom_open_args = format!("\"{ce_exe_s}\" --new-window \"%1\"");
+            cbase
+                .create(r"Folder\shell\open\command")
+                .unwrap()
+                .set_string("", &custom_open_args)
+                .unwrap();
+            cbase
+                .create(r"CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}\InprocServer32")
+                .unwrap()
+                .set_string("ThreadingModel", "Both")
+                .unwrap();
+
+            super::run_ce_uninstall_registry_cleanup(&ce_exe, &classes, &run_key, &winlogon, false).unwrap();
+            assert_eq!(
+                cbase.open(r"Folder\shell\open\command").unwrap().get_string("").unwrap(),
+                custom_open_args
+            );
+            assert_eq!(
+                cbase
+                    .open(r"CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}\InprocServer32")
+                    .unwrap()
+                    .get_string("ThreadingModel")
+                    .unwrap(),
+                "Both"
+            );
+            assert!(cbase.open(r"Folder\shell\explore").is_err());
+            assert!(cbase.open(r"CLSID\{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}").is_err());
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
     use std::time::Duration;

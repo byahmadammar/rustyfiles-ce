@@ -102,10 +102,11 @@ pub fn wrap_rtl_lines(text: &str, avail_width: f32, measure: impl Fn(&str) -> f3
 
 /// Formats mixed Arabic + technical Latin messages (such as
 /// `"تعذّرت قراءة عنصر من tar: invalid gzip header"`) by isolating each `": "`-delimited clause
-/// in its own directional isolate (`RLI...PDI` for clauses with RTL letters, `LRI...PDI` for
-/// pure-LTR technical details) inside an `\u{200F}` RTL paragraph. This prevents UAX #9 Rule N1
-/// from fusing a trailing Latin noun in the Arabic clause (`"tar"`) across `": "` into the
-/// technical English error tail (`"invalid gzip header"`).
+/// in its own directional isolate AND reinforcing boundaries with explicit Unicode 1.1 strong
+/// directional marks (`\u{200F}` `RLM` around `": "` and `\u{200E}` `LRM` around pure-LTR
+/// technical suffixes). This guarantees identical unflipped shaping in both `unicode_bidi` and
+/// Windows DirectWrite (`IDWriteTextLayout`), preventing UAX #9 Rule N1 from fusing `"tar"`
+/// across `": "` into `"invalid gzip header"`.
 pub fn format_mixed_rtl_message(text: &str) -> String {
     let clean = sanitize_bidi_overrides(text);
     if !has_rtl(&clean) {
@@ -125,11 +126,11 @@ pub fn format_mixed_rtl_message(text: &str) -> String {
                         if has_rtl(s) {
                             format!("\u{2067}{s}\u{2069}")
                         } else {
-                            format!("\u{2066}{s}\u{2069}")
+                            format!("\u{200E}\u{2066}{s}\u{2069}\u{200E}")
                         }
                     })
                     .collect();
-                format!("\u{200F}{}", parts.join(": "))
+                format!("\u{200F}{}", parts.join("\u{200F}: \u{200F}"))
             } else if line.starts_with('\u{200F}') {
                 line.to_string()
             } else {
@@ -141,12 +142,12 @@ pub fn format_mixed_rtl_message(text: &str) -> String {
 }
 
 /// Formats a localized drive label (e.g. `("قرص محلي", 'C')`) so the Arabic label renders in RTL
-/// while `(C:)` stays isolated in LTR (`\u{2066}(C:)\u{2069}`), never flipping parentheses/colon
-/// to `(:C)`.
+/// while `(C:)` is bounded by explicit `\u{200E}` (`LRM`) strong marks + `\u{2066}...\u{2069}`,
+/// guaranteeing Windows DirectWrite never mirrors/flips `(C:)` into `(:C)`.
 pub fn drive_display_label(kind: &str, letter: char) -> String {
     let clean = sanitize_bidi_overrides(kind);
     if has_rtl(&clean) {
-        format!("\u{200F}{clean} \u{2066}({letter}:)\u{2069}")
+        format!("\u{200F}{clean} \u{200E}\u{2066}({letter}:)\u{2069}\u{200E}")
     } else {
         format!("{clean} ({letter}:)")
     }
@@ -216,7 +217,7 @@ pub fn display_filename(name: &str) -> String {
     let prefix = &stem[..start];
     let rtl_core = &stem[start..end];
     let suffix = &stem[end..];
-    format!("\u{200E}{prefix}\u{2067}{rtl_core}\u{2069}{suffix}{ext}")
+    format!("\u{200E}{prefix}\u{2067}{rtl_core}\u{2069}\u{200E}{suffix}{ext}\u{200E}")
 }
 
 /// The drive card capacity line with its free word between the two sizes. The line opens with the free size and its Latin unit is the first strong character. A plain line is then laid out left to right and the Arabic free word pulls the number and unit pairs apart. Each pair keeps its own left to right isolate here. The whole line takes a right to left isolate when the free word needs one so it reads in Arabic order. (issue 2588)
@@ -700,33 +701,54 @@ mod tests {
 
     #[test]
     fn stage3_mixed_arabic_tar_error_and_drive_label_do_not_flip_clauses() {
+        let strip_isolates = |s: &str| -> String {
+            s.chars()
+                .filter(|c| !matches!(*c, '\u{2066}' | '\u{2067}' | '\u{2068}' | '\u{2069}'))
+                .collect()
+        };
+
         let err = format_mixed_rtl_message("تعذّرت قراءة عنصر من tar: invalid gzip header");
         assert_eq!(unicode_bidi::get_base_direction(err.as_str()), unicode_bidi::Direction::Rtl);
         let vis_err = visual_string(&err);
-        // Technical English tail stays intact at the left; "tar" stays adjacent to the Arabic clause on the right of ": ",
-        // never glued onto the far-left edge ahead of "invalid gzip header"!
+        let vis_err_dwrite = visual_string(&strip_isolates(&err));
         assert!(
             vis_err.starts_with("invalid gzip header :tar "),
             "expected technical detail on left and 'tar' attached to Arabic preposition on right, got: {vis_err:?}"
+        );
+        assert!(
+            vis_err_dwrite.starts_with("invalid gzip header :tar "),
+            "DirectWrite (isolate-stripped) must also keep 'tar' on right of colon, got: {vis_err_dwrite:?}"
         );
 
         let drive = drive_display_label("قرص محلي", 'C');
         assert_eq!(unicode_bidi::get_base_direction(drive.as_str()), unicode_bidi::Direction::Rtl);
         let vis_drive = visual_string(&drive);
+        let vis_drive_dwrite = visual_string(&strip_isolates(&drive));
         assert!(vis_drive.starts_with("(C:) "), "expected unflipped (C:) on left of RTL drive label, got: {vis_drive:?}");
+        assert!(vis_drive_dwrite.starts_with("(C:) "), "DirectWrite must never flip (C:) to (:C), got: {vis_drive_dwrite:?}");
     }
 
     #[test]
     fn stage3_mixed_filenames_keep_arabic_phrase_rtl_and_lock_extension_at_end() {
+        let strip_isolates = |s: &str| -> String {
+            s.chars()
+                .filter(|c| !matches!(*c, '\u{2066}' | '\u{2067}' | '\u{2068}' | '\u{2069}'))
+                .collect()
+        };
+
         let f1 = display_filename("تقرير_الأمان_2026.txt");
-        assert_eq!(f1, "\u{200E}\u{2067}تقرير_الأمان\u{2069}_2026.txt");
+        assert_eq!(f1, "\u{200E}\u{2067}تقرير_الأمان\u{2069}\u{200E}_2026.txt\u{200E}");
         let vis1 = visual_string(&f1);
+        let vis1_dwrite = visual_string(&strip_isolates(&f1));
         assert!(vis1.ends_with("_2026.txt"), "extension must never flip to txt.2026: {vis1:?}");
+        assert!(vis1_dwrite.ends_with("_2026.txt"), "DirectWrite must keep _2026.txt at trailing end: {vis1_dwrite:?}");
 
         let f2 = display_filename("وثيقة_تصميم_v1.2.2_Final.pdf");
-        assert_eq!(f2, "\u{200E}\u{2067}وثيقة_تصميم\u{2069}_v1.2.2_Final.pdf");
+        assert_eq!(f2, "\u{200E}\u{2067}وثيقة_تصميم\u{2069}\u{200E}_v1.2.2_Final.pdf\u{200E}");
         let vis2 = visual_string(&f2);
+        let vis2_dwrite = visual_string(&strip_isolates(&f2));
         assert!(vis2.ends_with("_v1.2.2_Final.pdf"), ".pdf must stay at trailing end, never buried in middle: {vis2:?}");
+        assert!(vis2_dwrite.ends_with("_v1.2.2_Final.pdf"), "DirectWrite must keep _v1.2.2_Final.pdf at trailing end: {vis2_dwrite:?}");
 
         let spoofed = "invoice_\u{202E}fdp.exe";
         assert!(has_bidi_override(spoofed));

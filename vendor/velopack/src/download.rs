@@ -152,6 +152,7 @@ fn test_server_message_reads_the_reason() {
 }
 
 #[test]
+#[ignore = "requires live external internet access; isolated Sandbox QA runs with Networking=Disable"]
 fn test_download_uses_tls_and_encoding_correctly() {
     assert_eq!(
         download_url_as_string("https://dotnetcli.blob.core.windows.net/dotnet/WindowsDesktop/5.0/latest.version", None).unwrap(),
@@ -160,6 +161,7 @@ fn test_download_uses_tls_and_encoding_correctly() {
 }
 
 #[test]
+#[ignore = "requires live external internet access; isolated Sandbox QA runs with Networking=Disable"]
 fn test_download_file_reports_progress() {
     // https://www.ip-toolbox.com/speedtest-files/
     //"https://proof.ovh.net/files/10Mb.dat"

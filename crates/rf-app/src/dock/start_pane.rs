@@ -288,19 +288,29 @@ impl StartView {
             Entry::Item(Item { target: Target::App { id, name }, .. }) => Some(AppEntry { id: id.clone(), name: name.clone() }),
             _ => None,
         };
-        let path = match &entry {
-            Entry::Item(Item { target: Target::Path { path, .. }, .. }) => Some(path.clone()),
+        let path_with_origin = match &entry {
+            Entry::Item(Item { target: Target::Path { path, .. }, origin, .. }) => Some((path.clone(), *origin)),
             _ => None,
         };
+        let path = path_with_origin.as_ref().map(|(p, _)| p.clone());
         match act {
             Act::Open => self.activate(How::Open, cx),
             Act::Location => self.activate(How::ShowInFolder, cx),
             Act::Admin => {
                 if let Some(app) = app {
                     self.launch_app_as_admin(app, cx);
-                } else if let Some(path) = path {
+                } else if let Some((raw_path, origin)) = path_with_origin {
+                    let verified = match crate::quick_search::authorize_quick_search_path(origin, &raw_path) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            log::warn!("start_pane: blocked unauthorized Act::Admin path {:?} ({origin:?}): {e}", raw_path);
+                            self.say(t!("Dosya açılamadı"), cx);
+                            cx.notify();
+                            return;
+                        }
+                    };
                     // Windows shows its consent prompt: the user asked for it with this choice
-                    self.run_then_close(crate::shellless::start_failure_text, move || startapps::launch_file_as_admin(&path), cx);
+                    self.run_then_close(crate::shellless::start_failure_text, move || startapps::launch_file_as_admin(&verified), cx);
                 }
             }
             Act::PinStart | Act::UnpinStart => {
@@ -327,10 +337,19 @@ impl StartView {
                 self.finish(cx);
             }
             Act::OpenWith => {
-                if let Some(path) = path {
+                if let Some((raw_path, origin)) = path_with_origin {
+                    let verified = match crate::quick_search::authorize_quick_search_path(origin, &raw_path) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            log::warn!("start_pane: blocked unauthorized Act::OpenWith path {:?} ({origin:?}): {e}", raw_path);
+                            self.say(t!("Dosya açılamadı"), cx);
+                            cx.notify();
+                            return;
+                        }
+                    };
                     Self::let_it_come_forward();
                     std::thread::spawn(move || {
-                        if rf_win::sta::call(Duration::from_secs(15), move || rf_win::shell::open_with(&path)).and_then(Result::ok).is_none() {
+                        if rf_win::sta::call(Duration::from_secs(15), move || rf_win::shell::open_with(&verified)).and_then(Result::ok).is_none() {
                             log::warn!("start: the open-with dialog could not be shown");
                         }
                     });
@@ -553,5 +572,25 @@ mod tests {
             assert_ne!(face(pane::Act::Open, Kind::Web).1, face(pane::Act::Open, Kind::App).1);
             assert_ne!(face(pane::Act::Open, Kind::StartMain).1, face(pane::Act::Open, Kind::App).1);
         });
+    }
+
+    #[test]
+    fn s5a_f01_start_pane_admin_and_open_with_enforce_everything_path_authorization() {
+        use rf_win::everything::SearchHitOrigin;
+        // Remote UNC and nonexistent paths originating from EverythingIpc must be blocked before ShellExecute("runas") / OpenWith:
+        let unc = PathBuf::from(r"\\attacker-share.invalid\payload\tool.exe");
+        assert!(crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &unc).is_err());
+
+        let missing = std::env::temp_dir().join(format!("rf-s5a-missing-{}.exe", std::process::id()));
+        let _ = std::fs::remove_file(&missing);
+        assert!(crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &missing).is_err());
+
+        // Real caller-accessible local file returns a verified canonicalized PathBuf:
+        let ok_file = std::env::temp_dir().join(format!("rf-s5a-valid-{}.txt", std::process::id()));
+        std::fs::write(&ok_file, b"ok").unwrap();
+        let verified = crate::quick_search::authorize_quick_search_path(SearchHitOrigin::EverythingIpc, &ok_file)
+            .expect("caller-readable local file must authorize cleanly");
+        assert!(verified.is_file());
+        let _ = std::fs::remove_file(&ok_file);
     }
 }
