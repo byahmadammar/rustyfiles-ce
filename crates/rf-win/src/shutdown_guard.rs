@@ -3,8 +3,8 @@
 //! Uses direct Win32 `user32.dll` declarations so `Cargo.lock` remains untouched under
 //! `--locked --offline`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
 
@@ -42,11 +42,11 @@ pub fn flush_for_shutdown() {
 
 #[cfg(windows)]
 mod win32 {
+    use parking_lot::Mutex;
     use std::collections::HashMap;
     use std::sync::OnceLock;
-    use parking_lot::Mutex;
-    use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::core::PCWSTR;
 
     const GWLP_WNDPROC: i32 = -4;
     const WM_QUERYENDSESSION: u32 = 0x0011;
@@ -60,7 +60,13 @@ mod win32 {
         fn ShutdownBlockReasonCreate(hwnd: HWND, pwsz_reason: PCWSTR) -> i32;
         fn ShutdownBlockReasonDestroy(hwnd: HWND) -> i32;
         fn SetWindowLongPtrW(hwnd: HWND, index: i32, new_long: isize) -> isize;
-        fn CallWindowProcW(prev: WndProc, hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
+        fn CallWindowProcW(
+            prev: WndProc,
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+        ) -> LRESULT;
     }
 
     fn prev_procs() -> &'static Mutex<HashMap<isize, isize>> {
@@ -68,10 +74,16 @@ mod win32 {
         MAP.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
-    unsafe extern "system" fn hook_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe extern "system" fn hook_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
         let key = hwnd.0 as isize;
         if msg == WM_QUERYENDSESSION || (msg == WM_ENDSESSION && wparam.0 != 0) {
-            let guard = super::ShutdownBlockGuard::acquire(key, "Flushing active recovery journals");
+            let guard =
+                super::ShutdownBlockGuard::acquire(key, "Flushing active recovery journals");
             super::flush_for_shutdown();
             drop(guard);
         }
@@ -109,7 +121,12 @@ mod win32 {
 
     pub fn block(hwnd_raw: isize, reason: &str) -> bool {
         let wide: Vec<u16> = reason.encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe { ShutdownBlockReasonCreate(HWND(hwnd_raw as *mut core::ffi::c_void), PCWSTR(wide.as_ptr())) != 0 }
+        unsafe {
+            ShutdownBlockReasonCreate(
+                HWND(hwnd_raw as *mut core::ffi::c_void),
+                PCWSTR(wide.as_ptr()),
+            ) != 0
+        }
     }
 
     pub fn unblock(hwnd_raw: isize) -> bool {

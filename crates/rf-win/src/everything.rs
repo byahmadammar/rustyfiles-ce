@@ -117,6 +117,45 @@ impl StatusInfo {
     }
 }
 
+/// High-level Everything IPC status, explicitly surfacing UIPI elevation mismatches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EverythingStatus {
+    Ready(StatusInfo),
+    DbLoading(StatusInfo),
+    NotRunning,
+    ElevatedBlockedByUipi { pid: u32 },
+    UntrustedOrUnavailable,
+}
+
+/// Pure classifier returning `true` when Everything IPC is likely blocked by Windows UIPI
+/// (for example Everything running elevated while RustyFiles CE runs at Medium IL).
+pub fn classify_uipi_or_ipc_error(
+    peer_found: bool,
+    send_ok: bool,
+    last_win32_err: u32,
+    peer_elevated_or_denied: bool,
+) -> bool {
+    if !peer_found || send_ok {
+        return false;
+    }
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    last_win32_err == ERROR_ACCESS_DENIED || peer_elevated_or_denied
+}
+
+/// Bilingual EN/AR guidance shown when Everything runs elevated behind UIPI.
+pub fn everything_uipi_guidance(rtl_ui: bool) -> &'static str {
+    if rtl_ui {
+        "يعمل برنامج Everything بصلاحيات المسؤول (UIPI)، لذا لا يمكن التواصل معه بأمان من وضع المستخدم العادي. يرجى تشغيل Everything كمستخدم عادي مع تفعيل خدمة Everything Service. تم التبديل تلقائياً إلى البحث المحلي."
+    } else {
+        "Everything is running elevated (blocked by Windows UIPI). Please run Everything as a standard user with Everything Service enabled. RustyFiles CE switched automatically to Native Search."
+    }
+}
+
+/// Returns `true` iff `root` should skip local indexing because Everything IPC is active AND reports complete coverage.
+pub(crate) fn should_skip_root_scan(ipc_active: bool, coverage: ScopeCoverage) -> bool {
+    ipc_active && coverage == ScopeCoverage::Complete
+}
+
 /// Structured optional filters applied on top of a search query.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchFilters {
@@ -2203,7 +2242,46 @@ pub fn is_all_local_drives_completely_indexed() -> bool {
         return false;
     }
     let deadline = Instant::now() + Duration::from_millis(1200);
-    verify_scope_coverage(peer, None, deadline) == ScopeCoverage::Complete
+    should_skip_root_scan(true, verify_scope_coverage(peer, None, deadline))
+}
+
+/// Returns `true` iff Everything IPC is active, its database is loaded, AND `root` specifically
+/// reports [`ScopeCoverage::Complete`]. Used to skip cold local scanning per drive root safely.
+pub fn is_drive_root_completely_indexed(root: &Path) -> bool {
+    let Some(peer) = everything_peer() else {
+        return false;
+    };
+    if ipc_dword_peer(peer, IPC_IS_DB_LOADED).unwrap_or(0) == 0 {
+        return false;
+    }
+    let deadline = Instant::now() + Duration::from_millis(800);
+    should_skip_root_scan(true, verify_scope_coverage(peer, Some(root), deadline))
+}
+
+/// Probes Everything IPC status, surfacing [`EverythingStatus::ElevatedBlockedByUipi`] when
+/// `SendMessageTimeoutW` fails with `ERROR_ACCESS_DENIED` / elevation mismatch against a running peer.
+pub fn detailed_status() -> EverythingStatus {
+    let Some((peer, instance_class)) = everything_peer_with_class() else {
+        return EverythingStatus::NotRunning;
+    };
+    let Some(major) = ipc_dword_peer(peer, IPC_GET_MAJOR_VERSION) else {
+        let last_err = unsafe { windows::Win32::Foundation::GetLastError().0 };
+        if classify_uipi_or_ipc_error(true, false, last_err, last_err == 5) {
+            return EverythingStatus::ElevatedBlockedByUipi { pid: peer.pid };
+        }
+        return EverythingStatus::UntrustedOrUnavailable;
+    };
+    let minor = ipc_dword_peer(peer, IPC_GET_MINOR_VERSION).unwrap_or(0);
+    let revision = ipc_dword_peer(peer, IPC_GET_REVISION).unwrap_or(0);
+    let build = ipc_dword_peer(peer, IPC_GET_BUILD_NUMBER).unwrap_or(0);
+    let db_loaded = ipc_dword_peer(peer, IPC_IS_DB_LOADED).unwrap_or(0) != 0;
+    let db_busy = ipc_dword_peer(peer, IPC_IS_DB_BUSY).unwrap_or(0) != 0;
+    let info = StatusInfo { major, minor, revision, build, instance_class, db_loaded, db_busy };
+    if db_loaded {
+        EverythingStatus::Ready(info)
+    } else {
+        EverythingStatus::DbLoading(info)
+    }
 }
 
 /// Detects query operators that require Windows Search AQS / content indexing (`aqs:`, `contents:`,
@@ -4372,5 +4450,20 @@ mod tests {
         assert_eq!(build_search_expr("ai rustyfiles", true), ("folder: path:ai rustyfiles".into(), MATCHDIACRITICS));
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn uipi_classifier_guidance_and_scope_skip_policy() {
+        assert!(!classify_uipi_or_ipc_error(false, false, 5, true));
+        assert!(!classify_uipi_or_ipc_error(true, true, 5, true));
+        assert!(classify_uipi_or_ipc_error(true, false, 5, false));
+        assert!(classify_uipi_or_ipc_error(true, false, 0, true));
+        assert!(!classify_uipi_or_ipc_error(true, false, 1460, false));
+        assert!(everything_uipi_guidance(false).contains("UIPI"));
+        assert!(everything_uipi_guidance(true).contains("UIPI"));
+        assert!(should_skip_root_scan(true, ScopeCoverage::Complete));
+        assert!(!should_skip_root_scan(false, ScopeCoverage::Complete));
+        assert!(!should_skip_root_scan(true, ScopeCoverage::PartiallyIndexed));
+        assert!(!should_skip_root_scan(true, ScopeCoverage::Unindexed));
     }
 }

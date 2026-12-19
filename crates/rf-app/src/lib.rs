@@ -21,6 +21,7 @@ mod cut_marks;
 pub mod bench;
 mod bench_view;
 mod fast_start;
+mod lifecycle_timing;
 mod brand;
 mod privacy_reset;
 mod settings_transfer;
@@ -673,7 +674,11 @@ pub(crate) fn quit_when_idle(cx: &mut App) {
 
 /// The session/placement save on window close runs on a helper thread; write once more here,
 /// synchronously, so quitting cannot cut it off (a small file, only at exit).
+/// Tracks whether this process actually woke or spawned DirectLook so quit never stalls on an unspawned pipe.
+static DIRECTLOOK_SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn save_and_quit(cx: &mut App) {
+    let quit_started = lifecycle_timing::now_instant();
     // The quit and a second launch's request meet here (GitHub issue 15): a request that was taken and is not acted on yet stops the
     // quit (it opens a window, and that keeps the process); once the quit goes ahead, requests are refused with `leaving` and the
     // second launch shows its folder itself. Without this a folder opened while the app was quitting was forwarded to a process
@@ -684,21 +689,31 @@ fn save_and_quit(cx: &mut App) {
     }
     rf_win::handover::trace("quit: leaving, requests are refused from now on");
     cx.global::<settings::Settings>().clone().save();
+    // Flush folder history and any pending recovery state cleanly before stopping workers.
+    folder_history::flush_now();
     // the search index keeps its place in the change journal (or its changes): the next start
     // then catches up instead of walking the drives; bounded, quitting must not hang on it
     let (tx, rx) = std::sync::mpsc::channel();
     // DirectLook leaves with rustyfiles unless it has work of its own (issue 440: it stayed, idle, holding 200 MB)
-    let look_leaves = !background::one_shot() && !look::config::LookSettings::load().stays_alone();
+    let look_leaves = !background::one_shot()
+        && !look::config::LookSettings::load().stays_alone()
+        && (DIRECTLOOK_SPAWNED.load(std::sync::atomic::Ordering::Relaxed)
+            || rf_win::single_instance::is_announced(&look::ipc::app_name()));
+    let teardown_start = lifecycle_timing::now_instant();
     std::thread::spawn(move || {
         if look_leaves {
             rf_win::single_instance::send_to(&look::ipc::app_name(), &look::ipc::Msg::Quit.encode());
         }
+        settings::cancel_pending_index_sync();
         rf_win::indexer::stop();
+        lifecycle_timing::record_worker_teardown(teardown_start.elapsed().as_millis() as u64);
         let _ = tx.send(());
     });
     // (kept on the UI thread and before the process ends on purpose: the index must be at rest when the next process opens it, and
     // a launch meanwhile is told `leaving` and waits for the mutex; the trace gives the real time of this wait)
     let stopped = rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok();
+    lifecycle_timing::record_total_shutdown(quit_started.elapsed().as_millis() as u64);
+    lifecycle_timing::write_if_configured();
     rf_win::handover::trace(&format!("quit: index stopped {}, ending", if stopped { "in time" } else { "late (2 s limit)" }));
     cx.quit();
 }
@@ -1609,8 +1624,12 @@ pub fn main() {
     gpui_platform_windows::hybrid::set_mode(settings::start_renderer_mode(dock));
     // (the first window on the CPU renderer or on the card: what this machine was like the last time, see `fast_start`)
     fast_start::before_app(!dock && !bar_preview && pick.is_none() && !quick_search && !snip_only && !no_window && !open_look_settings);
+    let is_cold = settings::app_dir().is_none_or(|d| !d.join("settings.toml").is_file());
+    lifecycle_timing::mark_start(is_cold);
     start_mark("before the app");
+    let gpu_init_start = lifecycle_timing::now_instant();
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+        lifecycle_timing::record_gpu_init(gpu_init_start.elapsed().as_millis() as u64);
         // (the shell's launches go off this thread: see rf_win::shell::off_ui)
         rf_win::shell::mark_ui_thread();
         start_mark("app running");
@@ -1618,6 +1637,7 @@ pub fn main() {
         ui_stall::start(cx);
         // (always on and cheap: a line in the log when the window stops answering for a second or more, issue 748)
         rf_win::ui_watch::start(if dock { "dock" } else { "file manager" });
+        let settings_start = lifecycle_timing::now_instant();
         cx.set_global({
             let mut s = settings::Settings::load();
             // (the shell's own dock runs with the Dock's switch on: issue 1085)
@@ -1626,6 +1646,7 @@ pub fn main() {
             }
             s
         });
+        lifecycle_timing::record_settings_load(settings_start.elapsed().as_millis() as u64);
         start_mark("settings loaded");
         // (an update may have written the shortcuts again: the chosen icon goes back on them)
         if !dock {
@@ -1715,12 +1736,21 @@ pub fn main() {
                 // (the window is made from a task, as the window layer wants: made inside this start-up callback its first frame stayed
                 // on the screen while the app went on, the sidebar and the list never drawn, until something else made the window paint)
                 let first = if open_look_settings { Some(Location::Settings) } else { start };
+                let quit_after_ms: Option<u64> = std::env::args().find_map(|a| {
+                    a.strip_prefix("--ce-quit-after-window-ms=").and_then(|v| v.parse::<u64>().ok())
+                });
                 cx.spawn(async move |cx| {
                     let _ = cx.update(|cx| {
+                        let hwnd_start = lifecycle_timing::now_instant();
                         open_main_window(first, None, None, cx);
+                        lifecycle_timing::record_hwnd_create(hwnd_start.elapsed().as_millis() as u64);
                         start_mark("window opened");
-                fast_start::remember(cx);
+                        fast_start::remember(cx);
                     });
+                    if let Some(ms) = quit_after_ms {
+                        cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+                        let _ = cx.update(|cx| save_and_quit(cx));
+                    }
                 })
                 .detach();
                 // a copy or move cut off last time: ask to carry it on
@@ -1768,6 +1798,7 @@ pub fn main() {
         }
         // DirectLook ayrı süreç: önceden başlatılır ki ilk Boşluk beklemesin (testlerde değil)
         if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview && !elevated_one_shot {
+            DIRECTLOOK_SPAWNED.store(true, std::sync::atomic::Ordering::Relaxed);
             look::ipc::send(look::ipc::Msg::Wake, true);
         }
         // "Safely remove" / eject: let go of a drive when Windows asks (see rf_win::removal)

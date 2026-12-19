@@ -15,22 +15,17 @@ pub struct PrivacyResetOutcome {
     pub errors: Vec<String>,
 }
 
-const HISTORY_FILES: &[&str] = &[
-    "folder_history.json",
-    "foldersizes.bin",
-    "hd_history.json",
-];
+const HISTORY_FILES: &[&str] = &["folder_history.json", "foldersizes.bin", "hd_history.json"];
 
-const CACHE_DIRS: &[&str] = &[
-    "thumbs",
-    "thumbcache",
-    "cache",
-    "index",
-];
+const CACHE_DIRS: &[&str] = &["thumbs", "thumbcache", "cache", "index"];
 
 /// Runs a privacy reset strictly inside `app_dir` and `local_dir` (which are identical in Portable mode).
 /// Unresolved recovery records in `recovery_dir` are NEVER deleted.
-pub fn reset_privacy_dirs(app_dir: &Path, local_dir: &Path, recovery_dir: &Path) -> PrivacyResetOutcome {
+pub fn reset_privacy_dirs(
+    app_dir: &Path,
+    local_dir: &Path,
+    recovery_dir: &Path,
+) -> PrivacyResetOutcome {
     let mut out = PrivacyResetOutcome::default();
     let unresolved = rf_win::fastcopy::unresolved_recovery_count(recovery_dir);
     out.unresolved_recovery_count = unresolved;
@@ -98,11 +93,17 @@ mod tests {
         std::fs::write(&rnj, b"R\told\tnew\n").unwrap();
 
         let out = reset_privacy_dirs(&root, &root, &recovery);
-        assert!(out.recovery_preserved, "unresolved Recovery must be flagged preserved");
+        assert!(
+            out.recovery_preserved,
+            "unresolved Recovery must be flagged preserved"
+        );
         assert_eq!(out.unresolved_recovery_count, 2);
         assert!(jrn.is_file(), ".jrn must survive 1-Click Privacy Reset");
         assert!(rnj.is_file(), ".rnj must survive 1-Click Privacy Reset");
-        assert!(!root.join("folder_history.json").exists(), "history must be cleared");
+        assert!(
+            !root.join("folder_history.json").exists(),
+            "history must be cleared"
+        );
         assert!(!thumbs.exists(), "thumb cache must be cleared");
         let _ = std::fs::remove_dir_all(&root);
     }

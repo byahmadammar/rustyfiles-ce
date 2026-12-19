@@ -235,6 +235,13 @@ fn is_combining_mark(c: char) -> bool {
 }
 
 fn split_filename_ext(name: &str) -> (&str, &str) {
+    let lower = name.to_ascii_lowercase();
+    for compound in [".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tar.lz4", ".tar.7z", ".7z.001", ".zip.001", ".rar.001"] {
+        if lower.ends_with(compound) && name.len() > compound.len() {
+            let idx = name.len() - compound.len();
+            return (&name[..idx], &name[idx..]);
+        }
+    }
     match name.rfind('.') {
         Some(i) if i > 0 && name.len() - i <= 16 && !name[i..].contains(' ') && !has_rtl(&name[i..]) => {
             (&name[..i], &name[i..])
@@ -842,5 +849,15 @@ mod tests {
         assert!(!has_bidi_override_spoof("تقرير_الأمان_2026.txt"));
         assert!(bidi_spoof_warning_text(spoofed, false).contains("invoice_fdp.exe"));
         assert!(bidi_spoof_warning_text(spoofed, true).contains("تحذير أمني"));
+
+        let tar = display_filename("نسخة_احتياطية.tar.gz");
+        let vis_tar = visual_string(&tar);
+        let vis_tar_dw = visual_string(&strip_isolates(&tar));
+        assert!(vis_tar.ends_with(".tar.gz"), "compound extension must stay LTR at end: {vis_tar:?}");
+        assert!(vis_tar_dw.ends_with(".tar.gz"), "DirectWrite compound extension must stay LTR at end: {vis_tar_dw:?}");
+
+        let split_arch = display_filename("ملخص_المشروع.7z.001");
+        let vis_split = visual_string(&split_arch);
+        assert!(vis_split.ends_with(".7z.001"), "split archive extension must stay LTR at end: {vis_split:?}");
     }
 }

@@ -3326,6 +3326,7 @@ impl Settings {
     pub fn save(&self) {
         // One writer at a time inside this process (saves come from several threads); other processes are kept apart by the file lock.
         static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        static LAST_SAVED_HASH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let _one = LOCK.lock();
         let Some(p) = path() else { return };
         let mut mine = match toml::Table::try_from(self) {
@@ -3338,6 +3339,20 @@ impl Settings {
         // Portable Mode privacy: never write search query history to `settings.toml`.
         if rf_win::portable::data_dir().is_some() {
             mine.remove("search_history");
+        }
+        // Deduplicate identical consecutive saves within the same process when the file already exists.
+        if let Ok(serialized) = toml::to_string(&mine) {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            p.hash(&mut h);
+            serialized.hash(&mut h);
+            let fp = h.finish() | 1;
+            if LAST_SAVED_HASH.load(std::sync::atomic::Ordering::Relaxed) == fp && p.is_file() {
+                return;
+            }
+            crate::settings_merge::save_tracked(&BASELINE, &p, mine, || toml::Table::try_from(Settings::default()).unwrap_or_default());
+            LAST_SAVED_HASH.store(fp, std::sync::atomic::Ordering::Relaxed);
+            return;
         }
         // (the baseline moves to what we hold once the save went through or needed no write; a save that did not happen keeps it, so the
         // next one carries the same changes again)
@@ -4279,8 +4294,35 @@ theme = \"dark\"
     }
 }
 
-/// Starts or stops the name index when the setting changes. The first start waits a few seconds
-/// so it never competes with opening the window.
+static INDEX_DELAY_CANCEL: std::sync::OnceLock<(std::sync::Mutex<u64>, std::sync::Condvar)> = std::sync::OnceLock::new();
+
+fn index_delay_signal() -> &'static (std::sync::Mutex<u64>, std::sync::Condvar) {
+    INDEX_DELAY_CANCEL.get_or_init(|| (std::sync::Mutex::new(0), std::sync::Condvar::new()))
+}
+
+/// Immediately cancels any pending 4,000 ms cold `sync_name_index` delay (`< 50 ms`).
+pub fn cancel_pending_index_sync() {
+    let (mu, cv) = index_delay_signal();
+    if let Ok(mut epoch) = mu.lock() {
+        *epoch = epoch.wrapping_add(1);
+        cv.notify_all();
+    }
+}
+
+fn wait_index_delay_or_cancel(delay_ms: u64, my_gen: u64) -> bool {
+    if delay_ms == 0 {
+        return false;
+    }
+    let (mu, cv) = index_delay_signal();
+    let Ok(g) = mu.lock() else { return true };
+    let (g, _) = cv
+        .wait_timeout_while(g, std::time::Duration::from_millis(delay_ms), |cur| *cur == my_gen)
+        .unwrap_or_else(|e| e.into_inner());
+    *g != my_gen
+}
+
+/// Starts or stops the name index when the setting changes. The first start waits 4,000 ms
+/// (cooperatively cancellable via `Condvar`) so it never competes with opening the window.
 fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[String], clouds: &[String]) {
     use std::sync::atomic::{AtomicU8, Ordering};
     // DirectLook reads these settings too: the index is rustyfiles' (a second indexer would walk
@@ -4336,14 +4378,26 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
         return;
     }
     if !on {
+        cancel_pending_index_sync();
         std::thread::spawn(rf_win::indexer::stop);
         return;
     }
-    let delay = if was == 0 { 5 } else { 0 };
+    let delay_ms = if was == 0 { 4_000 } else { 0 };
+    let my_gen = {
+        let (mu, cv) = index_delay_signal();
+        let mut g = mu.lock().unwrap_or_else(|e| e.into_inner());
+        *g = g.wrapping_add(1);
+        let id = *g;
+        cv.notify_all();
+        id
+    };
     let drives = drives.to_vec();
     let clouds = clouds.to_vec();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(delay));
+        if wait_index_delay_or_cancel(delay_ms, my_gen) {
+            return;
+        }
+        let sync_start = crate::lifecycle_timing::now_instant();
         // extra instances (tests, the speed test's) leave it to the main one
         // (RUSTYFILES_INDEX=1 indexes there too, for testing)
         let extra = (std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some() || std::env::var_os("RUSTYFILES_INSTANCE").is_some()) && std::env::var_os("RUSTYFILES_INDEX").is_none();
@@ -4364,10 +4418,13 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
             Err(_) => {
                 let mut roots = if drives.is_empty() { rf_win::indexer::local_roots(HARD_DRIVES.load(Ordering::Relaxed)) } else { rf_win::indexer::roots_for_letters(&drives) };
                 roots.extend(clouds.iter().map(std::path::PathBuf::from));
+                // Skip scanning a drive root ONLY if Everything IPC is active AND reports ScopeCoverage::Complete for it.
+                roots.retain(|r| !rf_win::everything::is_drive_root_completely_indexed(r));
                 roots
             }
         };
         rf_win::indexer::start(roots, dir);
+        crate::lifecycle_timing::record_index_sync(sync_start.elapsed().as_millis() as u64);
     });
 }
 

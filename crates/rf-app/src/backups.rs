@@ -12,7 +12,12 @@ const TRACKED_FILES: &[&str] = &["settings.toml", "bookmarks.json", "tags.json"]
 /// Creates a new rolling snapshot inside `backups_dir` copying any existing tracked files from
 /// `data_dir`, then prunes older snapshots so at most `max_slots` remain.
 /// Returns the created snapshot directory path, or `Ok(None)` if no tracked files existed yet.
-pub fn snapshot_into(data_dir: &Path, backups_dir: &Path, label: &str, max_slots: usize) -> std::io::Result<Option<PathBuf>> {
+pub fn snapshot_into(
+    data_dir: &Path,
+    backups_dir: &Path,
+    label: &str,
+    max_slots: usize,
+) -> std::io::Result<Option<PathBuf>> {
     let existing: Vec<&str> = TRACKED_FILES
         .iter()
         .copied()
@@ -30,7 +35,11 @@ pub fn snapshot_into(data_dir: &Path, backups_dir: &Path, label: &str, max_slots
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .take(24)
         .collect();
-    let suffix = if safe_label.is_empty() { "auto" } else { &safe_label };
+    let suffix = if safe_label.is_empty() {
+        "auto"
+    } else {
+        &safe_label
+    };
     let mut slot = backups_dir.join(format!("snap-{ms}-{suffix}"));
     let mut n = 1u32;
     while slot.exists() {
@@ -51,7 +60,9 @@ pub fn snapshot_into(data_dir: &Path, backups_dir: &Path, label: &str, max_slots
 
 /// Convenience wrapper targeting the active app/backups directories.
 pub fn snapshot_now(label: &str) -> std::io::Result<Option<PathBuf>> {
-    let (Some(data_dir), Some(backups_dir)) = (crate::settings::app_dir(), crate::settings::backups_dir()) else {
+    let (Some(data_dir), Some(backups_dir)) =
+        (crate::settings::app_dir(), crate::settings::backups_dir())
+    else {
         return Ok(None);
     };
     snapshot_into(&data_dir, &backups_dir, label, MAX_SLOTS)
@@ -59,7 +70,9 @@ pub fn snapshot_now(label: &str) -> std::io::Result<Option<PathBuf>> {
 
 /// Lists existing snapshot directories sorted newest-first.
 pub fn list_snapshots(backups_dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(backups_dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(backups_dir) else {
+        return Vec::new();
+    };
     let mut slots: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
@@ -101,7 +114,11 @@ mod tests {
             assert!(made.is_some());
         }
         let slots = list_snapshots(&backups);
-        assert_eq!(slots.len(), MAX_SLOTS, "ring must retain exactly 5 newest slots");
+        assert_eq!(
+            slots.len(),
+            MAX_SLOTS,
+            "ring must retain exactly 5 newest slots"
+        );
         assert!(slots[0].join("settings.toml").is_file());
         assert!(slots[0].join("bookmarks.json").is_file());
         let _ = std::fs::remove_dir_all(&root);

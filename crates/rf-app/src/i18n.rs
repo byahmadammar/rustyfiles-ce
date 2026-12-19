@@ -595,4 +595,33 @@ mod tests {
             "{n} dakika önce"
         );
     }
+
+    #[test]
+    fn ce_stable_phase_strings_resolve_in_en_and_ar() {
+        let keys = [
+            "Yerel anlık yedek oluştur",
+            "Yedek al",
+            "Yerel yedek oluşturuldu",
+            "Tek tıkla gizlilik sıfırlama",
+            "Geçmişi temizle…",
+            "Çözümlenmemiş kurtarma kayıtları bulunduğu için Recovery klasörü korunacaktır.",
+            "Recovery klasörü çözümlenmemiş kurtarma kayıtları nedeniyle korundu.",
+            "Gizlilik sıfırlama tamamlandı",
+        ];
+        set(Lang::En);
+        for k in keys {
+            let v = td(k);
+            assert_ne!(v, k, "missing EN translation for {k:?}");
+            assert!(!v.trim().is_empty());
+        }
+        let ar = Lang::from_code("ar");
+        assert!(matches!(ar, Lang::Other(_)), "ar locale must be embedded");
+        set(ar);
+        for k in keys {
+            let v = td(k);
+            assert_ne!(v, k, "missing AR translation for {k:?}");
+            assert!(!v.trim().is_empty());
+        }
+        set(Lang::Tr);
+    }
 }

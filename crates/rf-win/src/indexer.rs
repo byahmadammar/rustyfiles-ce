@@ -162,14 +162,52 @@ fn idle_for() -> Duration {
     Duration::from_millis(unsafe { GetTickCount() }.wrapping_sub(li.dwTime) as u64)
 }
 
+struct CancelSignal {
+    flag: AtomicBool,
+    mu: std::sync::Mutex<bool>,
+    cv: std::sync::Condvar,
+}
+
+impl CancelSignal {
+    fn new() -> Self {
+        Self { flag: AtomicBool::new(false), mu: std::sync::Mutex::new(false), cv: std::sync::Condvar::new() }
+    }
+
+    fn cancel(&self) {
+        self.flag.store(true, Ordering::Relaxed);
+        if let Ok(mut g) = self.mu.lock() {
+            *g = true;
+            self.cv.notify_all();
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::Relaxed)
+    }
+
+    /// Sleeps up to `dur`, waking immediately (`< 50 ms`) when [`Self::cancel`] is called.
+    /// Returns `true` if cancelled.
+    fn sleep_or_cancel(&self, dur: Duration) -> bool {
+        if self.is_cancelled() {
+            return true;
+        }
+        let Ok(g) = self.mu.lock() else { return self.is_cancelled() };
+        if *g {
+            return true;
+        }
+        let (g, _) = self.cv.wait_timeout_while(g, dur, |stopped| !*stopped).unwrap_or_else(|e| e.into_inner());
+        *g || self.is_cancelled()
+    }
+}
+
 /// Waits until the PC has been idle for [`IDLE_BEFORE_WALK`]; false when cancelled meanwhile.
-fn wait_until_idle(root: &Path, cancel: &AtomicBool) -> bool {
+fn wait_until_idle(root: &Path, cancel: &CancelSignal) -> bool {
     // (tests walk temporary folders and must not wait for the person at the keyboard)
     if cfg!(test) {
         return true;
     }
     let mut said = false;
-    while !cancel.load(Ordering::Relaxed) {
+    while !cancel.is_cancelled() {
         if idle_for() >= IDLE_BEFORE_WALK {
             return true;
         }
@@ -177,7 +215,9 @@ fn wait_until_idle(root: &Path, cancel: &AtomicBool) -> bool {
             log::info!("indexer: {}: walking once the PC is idle", root.display());
             said = true;
         }
-        std::thread::sleep(Duration::from_secs(5));
+        if cancel.sleep_or_cancel(Duration::from_secs(5)) {
+            return false;
+        }
     }
     false
 }
@@ -275,7 +315,7 @@ fn clear_stuck(root: &Path) {
 
 struct Service {
     slots: Vec<Arc<Slot>>,
-    cancel: Arc<AtomicBool>,
+    cancel: Arc<CancelSignal>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -294,7 +334,7 @@ fn file_for(dir: &Path, root: &Path) -> PathBuf {
 pub fn start(roots: Vec<PathBuf>, dir: PathBuf) {
     stop();
     let _ = std::fs::create_dir_all(&dir);
-    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(CancelSignal::new());
     let mut slots = Vec::new();
     for root in roots {
         let journaled = crate::usn::query(&root).is_some();
@@ -339,10 +379,10 @@ pub fn start(roots: Vec<PathBuf>, dir: PathBuf) {
     *service().lock() = Some(Service { slots, cancel, threads });
 }
 
-/// Stops indexing (the indexes are dropped; saved files stay).
+/// Stops indexing cooperatively (wakes waiting workers immediately via Condvar and saves indexes cleanly).
 pub fn stop() {
     if let Some(s) = service().lock().take() {
-        s.cancel.store(true, Ordering::Relaxed);
+        s.cancel.cancel();
         for slot in &s.slots {
             // (the watcher's callback only holds the slot weakly, but the slot holds the watcher: let it go here)
             let watcher = slot.hold.lock().watcher.take();
@@ -387,7 +427,7 @@ fn save(slot: &Slot) {
     }
 }
 
-fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
+fn run(slot: Arc<Slot>, cancel: Arc<CancelSignal>) {
     // 1. the saved index, searchable at once (corrupt/CRC-mismatched files are purged and rebuilt cleanly)
     match Index::load(&slot.file) {
         Ok(ix) if ix.root() == slot.root => {
@@ -402,6 +442,9 @@ fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
         }
         _ => {}
     }
+    if cancel.is_cancelled() {
+        return;
+    }
     // 2. what changed while the app was closed: from the change journal, else a fresh walk
     let t = Instant::now();
     // (the folders are listed with no lock held: searches use the loaded index meanwhile)
@@ -409,7 +452,7 @@ fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
     // made the thread wait for itself, holding every search of the drive behind the waiting writer: the C: index of a PC whose journal
     // still had the saved position was never searched nor saved again)
     let loaded = slot.index.read().is_some();
-    let caught = loaded.then(|| crate::nameindex::catch_up_locked(&slot.index, &cancel));
+    let caught = loaded.then(|| crate::nameindex::catch_up_locked(&slot.index, &cancel.flag));
     match caught {
         Some(Ok(n)) => {
             log::info!("indexer: {} caught up from the change journal in {:.2} s, {n} folders listed again", slot.root.display(), t.elapsed().as_secs_f32());
@@ -435,7 +478,7 @@ fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
     }
     if slot.journaled {
         slot.progress.store(0, Ordering::Relaxed);
-        let fresh = Index::build_counting(&slot.root, &cancel, &slot.progress);
+        let fresh = Index::build_counting(&slot.root, &cancel.flag, &slot.progress);
         slot.progress.store(0, Ordering::Relaxed);
         finish_walk(&slot, fresh);
         follow(slot, &cancel);
@@ -454,10 +497,12 @@ fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
     });
     let fresh = match walk {
         Ok(handle) => {
-            while !handle.is_finished() && quota(&slot.root, Some(started), Instant::now(), idle_for()) != Quota::GiveUp && !cancel.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_secs(1));
+            while !handle.is_finished() && quota(&slot.root, Some(started), Instant::now(), idle_for()) != Quota::GiveUp && !cancel.is_cancelled() {
+                if cancel.sleep_or_cancel(Duration::from_secs(1)) {
+                    break;
+                }
             }
-            if cancel.load(Ordering::Relaxed) {
+            if cancel.is_cancelled() {
                 walk_stop.store(true, Ordering::Relaxed);
             }
             if !handle.is_finished() && quota(&slot.root, Some(started), Instant::now(), idle_for()) == Quota::GiveUp {
@@ -474,7 +519,7 @@ fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
         Err(_) => None,
     };
     match fresh {
-        Some((fresh, stopped)) if !stopped && !cancel.load(Ordering::Relaxed) => {
+        Some((fresh, stopped)) if !stopped && !cancel.is_cancelled() => {
             clear_stuck(&slot.root);
             finish_walk(&slot, fresh);
         }
@@ -512,7 +557,7 @@ const POSITION_EVERY: Duration = Duration::from_secs(5 * 60);
 const WHOLE_SAVE_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// 3. keeps up with changes until cancelled.
-fn follow(slot: Arc<Slot>, cancel: &Arc<AtomicBool>) {
+fn follow(slot: Arc<Slot>, cancel: &Arc<CancelSignal>) {
     if slot.journaled {
         return follow_journal(&slot, cancel);
     }
@@ -532,8 +577,10 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<AtomicBool>) {
     // again every second. The dirty folders the watcher reports meanwhile are left in
     // `slot.dirty` for the turn that walks again; the index on hand keeps answering searches.
     let mut said_stuck = false;
-    while !cancel.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_secs(1));
+    while !cancel.is_cancelled() {
+        if cancel.sleep_or_cancel(Duration::from_secs(1)) {
+            break;
+        }
         if quota(&slot.root, None, Instant::now(), idle_for()) == Quota::Wait {
             if !said_stuck {
                 log::info!("indexer: {} is left alone until it is quiet (issue 2839)", slot.root.display());
@@ -568,8 +615,8 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<AtomicBool>) {
                 let (s2, c2) = (slot.clone(), cancel.clone());
                 let _ = std::thread::Builder::new().name("rf-indexer".into()).spawn(move || {
                     if wait_until_idle(&s2.root, &c2) && s2.hold.lock().released.is_none() {
-                        let fresh = Index::build(&s2.root, &c2);
-                        if !c2.load(Ordering::Relaxed) && !fresh.is_empty() && s2.hold.lock().released.is_none() {
+                        let fresh = Index::build(&s2.root, &c2.flag);
+                        if !c2.is_cancelled() && !fresh.is_empty() && s2.hold.lock().released.is_none() {
                             *s2.index.write() = Some(fresh);
                             s2.changed_since_save.store(true, Ordering::Relaxed);
                             save(&s2);
@@ -582,7 +629,7 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<AtomicBool>) {
         let now = crate::usn::query(&slot.root).map(|j| j.next);
         let dirs: Vec<PathBuf> = slot.dirty.lock().drain().collect();
         if !dirs.is_empty() {
-            crate::nameindex::refresh_locked(&slot.index, &dirs, cancel);
+            crate::nameindex::refresh_locked(&slot.index, &dirs, &cancel.flag);
             slot.changed_since_save.store(true, Ordering::Relaxed);
         }
         if let Some(next) = seen {
@@ -602,9 +649,9 @@ fn follow(slot: Arc<Slot>, cancel: &Arc<AtomicBool>) {
             let (s2, c2) = (slot.clone(), cancel.clone());
             let _ = std::thread::Builder::new().name("rf-indexer".into()).spawn(move || {
                 s2.progress.store(0, Ordering::Relaxed);
-                let fresh = Index::build_counting(&s2.root, &c2, &s2.progress);
+                let fresh = Index::build_counting(&s2.root, &c2.flag, &s2.progress);
                 s2.progress.store(0, Ordering::Relaxed);
-                if !c2.load(Ordering::Relaxed) && !fresh.is_empty() {
+                if !c2.is_cancelled() && !fresh.is_empty() {
                     log::info!("indexer: {} re-walked, {} entries", s2.root.display(), fresh.live());
                     *s2.index.write() = Some(fresh);
                     s2.changed_since_save.store(true, Ordering::Relaxed);
@@ -790,12 +837,14 @@ pub fn running() -> bool {
 /// [`follow`] for a volume with a change journal: once a second the folders it names are listed
 /// again ([`Index::catch_up`]). When it can't tell (records dropped while the app was suspended,
 /// a reset journal, a flood of changes), the root is walked again.
-fn follow_journal(slot: &Slot, cancel: &AtomicBool) {
+fn follow_journal(slot: &Slot, cancel: &CancelSignal) {
     let mut last_save = Instant::now();
     let mut unreadable = 0;
-    while !cancel.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_secs(1));
-        let r = crate::nameindex::catch_up_locked(&slot.index, cancel);
+    while !cancel.is_cancelled() {
+        if cancel.sleep_or_cancel(Duration::from_secs(1)) {
+            break;
+        }
+        let r = crate::nameindex::catch_up_locked(&slot.index, &cancel.flag);
         match r {
             Ok(0) => unreadable = 0,
             Ok(_) => {
@@ -810,9 +859,9 @@ fn follow_journal(slot: &Slot, cancel: &AtomicBool) {
                     return;
                 }
                 slot.progress.store(0, Ordering::Relaxed);
-                let fresh = Index::build_counting(&slot.root, cancel, &slot.progress);
+                let fresh = Index::build_counting(&slot.root, &cancel.flag, &slot.progress);
                 slot.progress.store(0, Ordering::Relaxed);
-                if cancel.load(Ordering::Relaxed) {
+                if cancel.is_cancelled() {
                     return;
                 }
                 *slot.index.write() = Some(fresh);
@@ -1011,7 +1060,7 @@ mod tests {
             hold: Mutex::new(Hold::default()),
             progress: Arc::new(AtomicUsize::new(0)),
         });
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(CancelSignal::new());
         {
             let (slot, cancel) = (slot.clone(), cancel.clone());
             std::thread::spawn(move || run(slot, cancel));
@@ -1030,8 +1079,53 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(20), "the start did not catch up, save and search in 20 s (saved {saved}, found {found})");
             std::thread::sleep(Duration::from_millis(100));
         }
-        cancel.store(true, Ordering::Relaxed);
+        cancel.cancel();
         std::thread::sleep(Duration::from_millis(1200));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cancel_signal_wakes_under_50ms() {
+        let sig = Arc::new(CancelSignal::new());
+        let sig2 = sig.clone();
+        let started = Instant::now();
+        let handle = std::thread::spawn(move || sig2.sleep_or_cancel(Duration::from_secs(5)));
+        std::thread::sleep(Duration::from_millis(5));
+        let cancel_at = Instant::now();
+        sig.cancel();
+        let cancelled = handle.join().unwrap();
+        let wake_ms = cancel_at.elapsed().as_millis();
+        assert!(cancelled, "CancelSignal must return true when cancelled");
+        assert!(wake_ms < 50, "CancelSignal woke in {wake_ms} ms (>= 50 ms)");
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn seven_arabic_queries_match_deterministically() {
+        let root = std::env::temp_dir().join(format!("rf-ar7-idx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let fixtures = [
+            "تقرير_الأمان_2026.pdf",
+            "الوثائق_الرسمية.docx",
+            "مشروع_تجريبي.zip",
+            "الصور_الشخصية.png",
+            "نسخة احتياطية_2026.tar.gz",
+            "ملخص_الاجتماع.md",
+            "دراسة_جدوى.xlsx",
+        ];
+        std::fs::create_dir_all(&root).unwrap();
+        for name in fixtures {
+            std::fs::write(root.join(name), b"arabic-query-fixture").unwrap();
+        }
+        let ix = Index::build(&root, &AtomicBool::new(false));
+        let queries = ["تقرير", "الوثائق", "مشروع", "الصور", "نسخة احتياطية", "ملخص", "دراسة"];
+        for q in queries {
+            let t0 = Instant::now();
+            let hits = ix.search(q, None, true, 50).unwrap_or_default();
+            let ms = t0.elapsed().as_millis();
+            assert!(!hits.is_empty(), "query {q:?} must match fixture in {}", root.display());
+            assert!(ms < 25, "query {q:?} took {ms} ms (>= 25 ms)");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
