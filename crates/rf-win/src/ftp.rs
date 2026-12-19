@@ -1170,7 +1170,7 @@ mod a04_loopback_ftp_tests {
     #[test]
     fn p1_01_ftp_errors_and_debug_redact_credentials_with_special_chars() {
         let user_tok = "SYNTH_FTP_USER_88";
-        let pass_tok = "p@ss:123%40SYNTH_FTP_SECRET_99";
+        let pass_tok = "p@ss:123%40?#SYNTH_FTP_SECRET_99";
         let parsed_url = FtpUrl::parse(&format!(
             "ftp://{user_tok}:{pass_tok}@127.0.0.1:2121/pub/file.bin"
         ))

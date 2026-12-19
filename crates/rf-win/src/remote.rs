@@ -241,16 +241,16 @@ pub fn find_existing_targets(
 
 /// Strips any `user[:pass]@` credentials from a remote URL or authority string before
 /// emitting it in errors or diagnostics, returning `scheme://host[:port]/path` (or
-/// `host[:port]/path` for bare authority strings). Handles passwords containing `@`, `:`,
-/// `%40`, and Windows backslashes by splitting the authority before `/`, `?`, or `#` and
-/// discarding everything up to the last `@` within the authority segment.
+/// `host[:port]/path` for bare authority strings). Match the FTP and SFTP parsers:
+/// only a normalized slash ends the authority. Both `?` and `#` can be part of a
+/// password before the last `@` (P1-01).
 pub fn redact_remote_url(url: &str) -> String {
     let normalized = url.replace('\\', "/");
     let (prefix, rest) = match normalized.find("://") {
         Some(idx) => (&normalized[..idx + 3], &normalized[idx + 3..]),
         None => ("", normalized.as_str()),
     };
-    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let auth_end = rest.find('/').unwrap_or(rest.len());
     let (authority, suffix) = rest.split_at(auth_end);
     let hostport = match authority.rfind('@') {
         Some(at) => &authority[at + 1..],
@@ -933,13 +933,26 @@ mod tests {
     }
 
     #[test]
+    fn p1_01_redacts_question_and_hash_in_credentials() {
+        for scheme in ["ftp", "sftp"] {
+            for password in ["first?last", "first#last", "first@mid?#last"] {
+                let url = format!("{scheme}://user:{password}@host.example:2121/dir/a@b.txt");
+                assert_eq!(
+                    redact_remote_url(&url),
+                    format!("{scheme}://host.example:2121/dir/a@b.txt")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn p1_01_missing_empty_dir_error_redacts_credentials() {
         let root = test_root("p1-01-empty-dir-redact");
         let empty = root.join("empty_sub");
         std::fs::create_dir_all(&empty).unwrap();
 
         let user_tok = "SYNTH_USER_ALPHA_77";
-        let pass_tok = "p@ss:123%40SYNTH_SECRET_OMEGA_99";
+        let pass_tok = "p@ss:123%40?#SYNTH_SECRET_OMEGA_99";
         let dest = format!("sftp://{user_tok}:{pass_tok}@mock.local:2222/out");
 
         let mut mock_drop = MockRemote::new();
