@@ -20,8 +20,11 @@ use rf_win::fileops::Transfer;
 use sha2::{Digest, Sha256};
 
 /// Identity and cryptographic content fingerprint captured when a `Copy` operation commits.
+/// Built exclusively from worker-emitted [`rf_win::fileops::CommittedCopyArtifact`] records —
+/// NEVER from post-copy recursive directory scans (A08).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopiedItemStamp {
+    pub op_id: u64,
     pub dst: PathBuf,
     pub is_dir: bool,
     pub volume_serial: u32,
@@ -29,7 +32,60 @@ pub struct CopiedItemStamp {
     pub file_index_low: u32,
     pub byte_len: u64,
     pub mtime_100ns: u64,
-    pub sha256: [u8; 32],
+    pub sha256: Option<[u8; 32]>,
+    pub overwrote_existing: bool,
+}
+
+/// Converts exact publication-time copy worker artifacts into [`CopiedItemStamp`] entries.
+pub fn stamps_from_artifacts(
+    artifacts: &[rf_win::fileops::CommittedCopyArtifact],
+) -> Vec<CopiedItemStamp> {
+    artifacts
+        .iter()
+        .map(|a| match a {
+            rf_win::fileops::CommittedCopyArtifact::File {
+                op_id,
+                dst,
+                volume_serial,
+                file_index_high,
+                file_index_low,
+                byte_len,
+                mtime_100ns,
+                sha256,
+                overwrote_existing,
+                ..
+            } => CopiedItemStamp {
+                op_id: *op_id,
+                dst: dst.clone(),
+                is_dir: false,
+                volume_serial: *volume_serial,
+                file_index_high: *file_index_high,
+                file_index_low: *file_index_low,
+                byte_len: *byte_len,
+                mtime_100ns: *mtime_100ns,
+                sha256: *sha256,
+                overwrote_existing: *overwrote_existing,
+            },
+            rf_win::fileops::CommittedCopyArtifact::CreatedDir {
+                op_id,
+                dst,
+                volume_serial,
+                file_index_high,
+                file_index_low,
+            } => CopiedItemStamp {
+                op_id: *op_id,
+                dst: dst.clone(),
+                is_dir: true,
+                volume_serial: *volume_serial,
+                file_index_high: *file_index_high,
+                file_index_low: *file_index_low,
+                byte_len: 0,
+                mtime_100ns: 0,
+                sha256: None,
+                overwrote_existing: false,
+            },
+        })
+        .collect()
 }
 
 /// Result of verifying copied destination items prior to recycling them during Copy Undo.
@@ -117,53 +173,108 @@ fn file_info_and_optional_hash(
     Ok((id, byte_len, mtime_100ns, digest))
 }
 
-#[cfg(windows)]
-fn stamp_path_recursive(path: &Path, out: &mut Vec<CopiedItemStamp>) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() {
-        return Ok(());
-    }
-    let is_dir = meta.is_dir();
-    let mut handle = open_handle_for_stamp(path, is_dir)?;
-    let ((volume_serial, file_index_high, file_index_low), byte_len, mtime_100ns, sha256) =
-        file_info_and_optional_hash(&mut handle, is_dir, true)?;
-    out.push(CopiedItemStamp {
-        dst: path.to_path_buf(),
-        is_dir,
-        volume_serial,
-        file_index_high,
-        file_index_low,
-        byte_len,
-        mtime_100ns,
-        sha256,
-    });
-    if is_dir {
-        for entry in std::fs::read_dir(path)? {
-            let e = entry?;
-            stamp_path_recursive(&e.path(), out)?;
+/// Executes a verified, handle-bound Copy Undo over `stamps` with ZERO permanent-delete fallback
+/// and ZERO recursive directory deletion (A08). Returns `(recycled_count, preserved_items, remaining_retryable, cancelled)`.
+pub(crate) fn execute_verified_copy_undo(
+    stamps: &[CopiedItemStamp],
+    cancel: &std::sync::atomic::AtomicBool,
+    recycle_override: Option<
+        &dyn Fn(&rf_win::fastrecycle::VerifiedCopyFileSpec) -> rf_win::fastrecycle::VerifiedRecycleOutcome,
+    >,
+) -> (usize, Vec<(PathBuf, String)>, Vec<CopiedItemStamp>, bool) {
+    let mut file_stamps = Vec::new();
+    let mut dir_stamps = Vec::new();
+    for s in stamps {
+        if s.is_dir {
+            dir_stamps.push(s.clone());
+        } else {
+            file_stamps.push(s.clone());
         }
     }
-    Ok(())
-}
+    dir_stamps.sort_by_key(|s| std::cmp::Reverse(s.dst.components().count()));
 
-/// Stamps every created destination file and directory in `pairs` with its identity, size, mtime,
-/// and SHA-256 content digest right when a `Copy` finishes.
-pub fn stamp_copied_pairs(pairs: &[(PathBuf, PathBuf)]) -> Vec<CopiedItemStamp> {
-    let mut stamps = Vec::new();
-    #[cfg(windows)]
-    for (_, dst) in pairs {
-        if let Err(e) = stamp_path_recursive(dst, &mut stamps) {
-            log::warn!("undo stamp '{}': {e}", dst.display());
+    let mut recycled = 0usize;
+    let mut preserved: Vec<(PathBuf, String)> = Vec::new();
+    let mut retryable: Vec<CopiedItemStamp> = Vec::new();
+    let mut cancelled = false;
+
+    for (idx, s) in file_stamps.iter().enumerate() {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            cancelled = true;
+            retryable.extend_from_slice(&file_stamps[idx..]);
+            retryable.extend(dir_stamps.iter().cloned());
+            return (recycled, preserved, retryable, cancelled);
+        }
+        // Overwritten destinations cannot be undone by recycling because the original file is gone.
+        if s.overwrote_existing {
+            preserved.push((
+                s.dst.clone(),
+                "overwrote a pre-existing file; preserved because prior contents cannot be restored automatically".to_string(),
+            ));
+            continue;
+        }
+        #[cfg(windows)]
+        {
+            let spec = rf_win::fastrecycle::VerifiedCopyFileSpec {
+                dst: s.dst.clone(),
+                volume_serial: s.volume_serial,
+                file_index_high: s.file_index_high,
+                file_index_low: s.file_index_low,
+                byte_len: s.byte_len,
+                mtime_100ns: s.mtime_100ns,
+                sha256: s.sha256,
+            };
+            let outcome = match recycle_override {
+                Some(f) => f(&spec),
+                None => rf_win::fastrecycle::recycle_verified_file_handle_bound(&spec),
+            };
+            match outcome {
+                rf_win::fastrecycle::VerifiedRecycleOutcome::Recycled { .. } => recycled += 1,
+                rf_win::fastrecycle::VerifiedRecycleOutcome::NotFound => {}
+                rf_win::fastrecycle::VerifiedRecycleOutcome::PreservedConflict { path, reason } => {
+                    preserved.push((path, reason));
+                }
+                rf_win::fastrecycle::VerifiedRecycleOutcome::FailedNoFallback { path, reason } => {
+                    preserved.push((path, reason));
+                    retryable.push(s.clone());
+                }
+            }
         }
     }
-    #[cfg(not(windows))]
-    let _ = pairs;
-    stamps
+
+    for d in &dir_stamps {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            cancelled = true;
+            retryable.push(d.clone());
+            continue;
+        }
+        #[cfg(windows)]
+        match rf_win::fastrecycle::remove_verified_empty_dir_handle_bound(
+            &d.dst,
+            (d.volume_serial, d.file_index_high, d.file_index_low),
+        ) {
+            rf_win::fastrecycle::VerifiedDirRemovalOutcome::Removed
+            | rf_win::fastrecycle::VerifiedDirRemovalOutcome::NotFound => {}
+            rf_win::fastrecycle::VerifiedDirRemovalOutcome::NotEmptyPreserved => {
+                preserved.push((
+                    d.dst.clone(),
+                    "directory is not empty (contains unrelated or preserved files)".to_string(),
+                ));
+            }
+            rf_win::fastrecycle::VerifiedDirRemovalOutcome::ConflictPreserved(reason) => {
+                preserved.push((d.dst.clone(), reason));
+            }
+            rf_win::fastrecycle::VerifiedDirRemovalOutcome::Failed(reason) => {
+                preserved.push((d.dst.clone(), reason));
+                retryable.push(d.clone());
+            }
+        }
+    }
+    (recycled, preserved, retryable, cancelled)
 }
 
-/// Verifies every stamped destination file by `(NodeIdentity, byte_len, mtime_100ns, SHA-256)` on a
-/// single `FILE_FLAG_OPEN_REPARSE_POINT` handle. Any modified, replaced, or unverified item is
-/// placed in `skipped_modified` and preserved on disk.
+/// Pure helper retained for unit tests that validate identity/size/mtime/SHA-256 partitioning.
+#[cfg(test)]
 pub fn partition_verified_copy_undo(stamps: &[CopiedItemStamp]) -> CopyUndoPlan {
     let mut plan = CopyUndoPlan::default();
     for s in stamps {
@@ -172,6 +283,10 @@ pub fn partition_verified_copy_undo(stamps: &[CopiedItemStamp]) -> CopyUndoPlan 
                 s.dst.clone(),
                 (s.volume_serial, s.file_index_high, s.file_index_low),
             ));
+            continue;
+        }
+        if s.overwrote_existing {
+            plan.skipped_modified.push(s.dst.clone());
             continue;
         }
         #[cfg(windows)]
@@ -184,12 +299,12 @@ pub fn partition_verified_copy_undo(stamps: &[CopiedItemStamp]) -> CopyUndoPlan 
                     continue;
                 }
             };
-            match file_info_and_optional_hash(&mut f, false, true) {
+            match file_info_and_optional_hash(&mut f, false, s.sha256.is_some()) {
                 Ok((id, byte_len, mtime_100ns, sha256))
                     if id == (s.volume_serial, s.file_index_high, s.file_index_low)
                         && byte_len == s.byte_len
                         && mtime_100ns == s.mtime_100ns
-                        && sha256 == s.sha256 =>
+                        && s.sha256.is_none_or(|exp| exp == sha256) =>
                 {
                     plan.recycle_files.push(s.dst.clone());
                 }
@@ -203,6 +318,51 @@ pub fn partition_verified_copy_undo(stamps: &[CopiedItemStamp]) -> CopyUndoPlan 
     plan.candidate_dirs_bottom_up
         .sort_by_key(|(p, _)| std::cmp::Reverse(p.components().count()));
     plan
+}
+
+#[cfg(test)]
+fn stamp_path_recursive(path: &Path, out: &mut Vec<CopiedItemStamp>) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    let is_dir = meta.is_dir();
+    let mut handle = open_handle_for_stamp(path, is_dir)?;
+    let ((volume_serial, file_index_high, file_index_low), byte_len, mtime_100ns, sha256) =
+        file_info_and_optional_hash(&mut handle, is_dir, !is_dir)?;
+    out.push(CopiedItemStamp {
+        op_id: 0,
+        dst: path.to_path_buf(),
+        is_dir,
+        volume_serial,
+        file_index_high,
+        file_index_low,
+        byte_len,
+        mtime_100ns,
+        sha256: (!is_dir).then_some(sha256),
+        overwrote_existing: false,
+    });
+    if is_dir {
+        for entry in std::fs::read_dir(path)? {
+            let e = entry?;
+            stamp_path_recursive(&e.path(), out)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub fn stamp_copied_pairs(pairs: &[(PathBuf, PathBuf)]) -> Vec<CopiedItemStamp> {
+    let mut stamps = Vec::new();
+    #[cfg(windows)]
+    for (_, dst) in pairs {
+        if let Err(e) = stamp_path_recursive(dst, &mut stamps) {
+            log::warn!("undo stamp '{}': {e}", dst.display());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = pairs;
+    stamps
 }
 
 /// After verified files have been recycled, selects copied directories that still match their
@@ -336,6 +496,55 @@ fn commit_transition(target: &Mutex<Vec<UndoOp>>, op: UndoOp, succeeded: bool) {
     }
 }
 
+/// Aggregates async completion outcomes across multi-group Undo/Redo operations (A07).
+/// Only pushes the inverse operation to `target_opposite` when ALL groups finished with `ok == true`.
+/// On partial failure or cancellation, preserves the retryable operation on `target_retry` and
+/// does NOT push an inaccurate inverse entry.
+struct GroupOutcomeAggregator {
+    remaining: usize,
+    all_ok: bool,
+    op: Option<UndoOp>,
+    target_opposite: &'static Mutex<Vec<UndoOp>>,
+    target_retry: &'static Mutex<Vec<UndoOp>>,
+}
+
+impl GroupOutcomeAggregator {
+    fn new(
+        group_count: usize,
+        op: UndoOp,
+        target_opposite: &'static Mutex<Vec<UndoOp>>,
+        target_retry: &'static Mutex<Vec<UndoOp>>,
+    ) -> std::sync::Arc<Mutex<Self>> {
+        std::sync::Arc::new(Mutex::new(Self {
+            remaining: group_count,
+            all_ok: true,
+            op: Some(op),
+            target_opposite,
+            target_retry,
+        }))
+    }
+
+    fn finish_one(agg: &std::sync::Arc<Mutex<Self>>, ok: bool) {
+        let mut g = agg.lock();
+        if !ok {
+            g.all_ok = false;
+        }
+        if g.remaining == 0 {
+            return;
+        }
+        g.remaining -= 1;
+        if g.remaining == 0 {
+            if let Some(op) = g.op.take() {
+                if g.all_ok {
+                    commit_transition(g.target_opposite, op, true);
+                } else {
+                    commit_transition(g.target_retry, op, true);
+                }
+            }
+        }
+    }
+}
+
 /// A short name for what an operation did, for a menu entry that says what it would undo ("Geri al: Silme").
 fn label(op: &UndoOp) -> &'static str {
     match op {
@@ -444,9 +653,37 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                 Some(Box::new(move |ok, _| push_redo_if_ok(ok))),
             );
         }
-        UndoOp::Created { path } => crate::status_center::delete_ex(cx, vec![path], false, false),
-        UndoOp::CreatedAll { paths } => crate::status_center::delete_ex(cx, paths, false, false),
-        UndoOp::Copied { pairs: _, stamps } => {
+        UndoOp::Created { path } => {
+            let retry_op = UndoOp::Created { path: path.clone() };
+            crate::status_center::delete_ex_with_done(
+                cx,
+                vec![path],
+                false,
+                false,
+                Some(Box::new(move |ok, _| {
+                    if !ok {
+                        commit_transition(&STACK, retry_op.clone(), true);
+                    }
+                })),
+            );
+        }
+        UndoOp::CreatedAll { paths } => {
+            let retry_op = UndoOp::CreatedAll {
+                paths: paths.clone(),
+            };
+            crate::status_center::delete_ex_with_done(
+                cx,
+                paths,
+                false,
+                false,
+                Some(Box::new(move |ok, _| {
+                    if !ok {
+                        commit_transition(&STACK, retry_op.clone(), true);
+                    }
+                })),
+            );
+        }
+        UndoOp::Copied { pairs, stamps } => {
             let skipped_slot = std::sync::Arc::new(Mutex::new(Vec::<PathBuf>::new()));
             let skipped_ui = skipped_slot.clone();
             let title = format!(
@@ -458,23 +695,40 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                 cx,
                 title,
                 move |t| {
-                    let mut plan = partition_verified_copy_undo(&stamps);
-                    if !plan.recycle_files.is_empty() {
-                        let rest = rf_win::fastrecycle::recycle(&plan.recycle_files, &t);
-                        if !rest.is_empty() {
-                            rf_win::fileops::delete_tracked(&rest, false, t.clone())?;
-                        }
+                    let (_recycled, preserved, retryable, cancelled) =
+                        execute_verified_copy_undo(&stamps, &t.cancel, None);
+                    if !retryable.is_empty() {
+                        // Preserve retryable Undo state for unrecycled/cancelled items (A08).
+                        commit_transition(
+                            &STACK,
+                            UndoOp::Copied {
+                                pairs: pairs.clone(),
+                                stamps: retryable,
+                            },
+                            true,
+                        );
                     }
-                    let safe_dirs = filter_empty_verified_dirs(
-                        &plan.candidate_dirs_bottom_up,
-                        &mut plan.skipped_modified,
-                    );
-                    for d in safe_dirs {
-                        let _ = std::fs::remove_dir(&d);
+                    let ok = !cancelled && preserved.is_empty();
+                    let err_summary = if !preserved.is_empty() {
+                        Some(
+                            preserved
+                                .iter()
+                                .take(5)
+                                .map(|(p, r)| format!("{}: {r}", p.display()))
+                                .collect::<Vec<_>>()
+                                .join("; "),
+                        )
+                    } else {
+                        None
+                    };
+                    *skipped_slot.lock() = preserved.into_iter().map(|(p, _)| p).collect();
+                    if cancelled {
+                        Ok(false)
+                    } else if let Some(msg) = err_summary {
+                        Err(anyhow::anyhow!("{msg}"))
+                    } else {
+                        Ok(ok)
                     }
-                    let ok = plan.skipped_modified.is_empty();
-                    *skipped_slot.lock() = plan.skipped_modified;
-                    Ok(ok)
                 },
                 Some(Box::new(move |ok, cx| {
                     let skipped = std::mem::take(&mut *skipped_ui.lock());
@@ -494,6 +748,7 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                             });
                         }
                     }
+                    // Only push Redo if ALL items succeeded cleanly (no cancels, conflicts, or failures).
                     push_redo_if_ok(ok);
                     cx.refresh_windows();
                 })),
@@ -525,7 +780,10 @@ fn undo_op(op: UndoOp, cx: &mut App) {
             kind: Transfer::Move,
             pairs,
         } => {
-            push_redo_if_ok(true);
+            let full_op = UndoOp::Transferred {
+                kind: Transfer::Move,
+                pairs: pairs.clone(),
+            };
             let mut groups: std::collections::BTreeMap<PathBuf, Vec<(PathBuf, PathBuf)>> =
                 Default::default();
             for (src, dst) in pairs {
@@ -536,8 +794,20 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                         .push((src, dst));
                 }
             }
+            if groups.is_empty() {
+                return;
+            }
+            let agg = GroupOutcomeAggregator::new(groups.len(), full_op, &REDO, &STACK);
             for (dir, group) in groups {
-                crate::status_center::undo_move_group(cx, dir, group);
+                let agg_cb = agg.clone();
+                crate::status_center::undo_move_group_with_done(
+                    cx,
+                    dir,
+                    group,
+                    Some(Box::new(move |ok, _| {
+                        GroupOutcomeAggregator::finish_one(&agg_cb, ok);
+                    })),
+                );
             }
         }
         UndoOp::Recycled { pairs } => {
@@ -586,8 +856,19 @@ fn undo_op(op: UndoOp, cx: &mut App) {
             );
         }
         UndoOp::Organized { rec } => {
-            push_redo_if_ok(true);
-            crate::organizer::undo_run(rec, None, cx);
+            let redo_op = UndoOp::Organized { rec: rec.clone() };
+            let stack_retry = redo_op.clone();
+            crate::organizer::undo_run(
+                rec,
+                Some(Box::new(move |ok, _| {
+                    if ok {
+                        commit_transition(&REDO, redo_op.clone(), true);
+                    } else {
+                        commit_transition(&STACK, stack_retry.clone(), true);
+                    }
+                })),
+                cx,
+            );
         }
     }
 }
@@ -626,37 +907,95 @@ pub fn redo(cx: &mut App) {
             );
         }
         UndoOp::Created { .. } | UndoOp::CreatedAll { .. } => {}
-        UndoOp::Copied { pairs, .. } => {
+        UndoOp::Copied { pairs, stamps: _ } => {
+            // `transfer_ex_with_done(..., record = true, ...)` records fresh `UndoOp::Copied`
+            // stamps for the newly created files onto `STACK` automatically! Do NOT push stale
+            // recycled-file `stamps` onto `STACK`; only re-queue on `REDO` if any group fails.
+            let retry_op = UndoOp::Copied {
+                pairs: pairs.clone(),
+                stamps: Vec::new(),
+            };
             let mut groups: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
             for (src, dst) in pairs {
                 if let Some(parent) = dst.parent() {
                     groups.entry(parent.to_path_buf()).or_default().push(src);
                 }
             }
+            if groups.is_empty() {
+                return;
+            }
+            let agg = std::sync::Arc::new(Mutex::new((groups.len(), true, Some(retry_op))));
             for (dir, items) in groups {
-                crate::status_center::transfer_ex(cx, Transfer::Copy, items, dir, true);
+                let agg_cb = agg.clone();
+                crate::status_center::transfer_ex_with_done(
+                    cx,
+                    Transfer::Copy,
+                    items,
+                    dir,
+                    true,
+                    Some(Box::new(move |ok, _| {
+                        let mut g = agg_cb.lock();
+                        if !ok {
+                            g.1 = false;
+                        }
+                        g.0 = g.0.saturating_sub(1);
+                        if g.0 == 0
+                            && !g.1
+                            && let Some(op) = g.2.take()
+                        {
+                            commit_transition(&REDO, op, true);
+                        }
+                    })),
+                );
             }
         }
         UndoOp::Transferred { kind, pairs } => {
-            push_stack_if_ok(true);
+            let full_op = UndoOp::Transferred {
+                kind,
+                pairs: pairs.clone(),
+            };
             let mut groups: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
             for (src, dst) in pairs {
                 if let Some(parent) = dst.parent() {
                     groups.entry(parent.to_path_buf()).or_default().push(src);
                 }
             }
+            if groups.is_empty() {
+                return;
+            }
+            let agg = GroupOutcomeAggregator::new(groups.len(), full_op, &STACK, &REDO);
             for (dir, items) in groups {
-                crate::status_center::transfer_ex(cx, kind, items, dir, false);
+                let agg_cb = agg.clone();
+                crate::status_center::transfer_ex_with_done(
+                    cx,
+                    kind,
+                    items,
+                    dir,
+                    false,
+                    Some(Box::new(move |ok, _| {
+                        GroupOutcomeAggregator::finish_one(&agg_cb, ok);
+                    })),
+                );
             }
         }
         UndoOp::Recycled { pairs } => {
-            push_stack_if_ok(true);
-            crate::status_center::delete_ex(
+            let full_op = UndoOp::Recycled {
+                pairs: pairs.clone(),
+            };
+            let retry_op = full_op.clone();
+            crate::status_center::delete_ex_with_done(
                 cx,
                 pairs.into_iter().map(|(orig, _)| orig).collect(),
                 false,
                 false,
-            )
+                Some(Box::new(move |ok, _| {
+                    if ok {
+                        commit_transition(&STACK, full_op.clone(), true);
+                    } else {
+                        commit_transition(&REDO, retry_op.clone(), true);
+                    }
+                })),
+            );
         }
         UndoOp::Flattened { dir, rec } => {
             let name = rf_core::history::display_name(&dir);
@@ -668,8 +1007,19 @@ pub fn redo(cx: &mut App) {
             );
         }
         UndoOp::Organized { rec } => {
-            push_stack_if_ok(true);
-            crate::organizer::redo_run(rec, cx);
+            let stack_op = UndoOp::Organized { rec: rec.clone() };
+            let redo_retry = stack_op.clone();
+            crate::organizer::redo_run_with_done(
+                rec,
+                Some(Box::new(move |ok, _| {
+                    if ok {
+                        commit_transition(&STACK, stack_op.clone(), true);
+                    } else {
+                        commit_transition(&REDO, redo_retry.clone(), true);
+                    }
+                })),
+                cx,
+            );
         }
     }
 }

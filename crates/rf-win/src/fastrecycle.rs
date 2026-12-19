@@ -360,6 +360,438 @@ pub(crate) fn recycle_to_bin_dir(
     rest
 }
 
+/// Specification for handle-bound single-handle verified recycling of a file created by Copy (A08).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedCopyFileSpec {
+    pub dst: PathBuf,
+    pub volume_serial: u32,
+    pub file_index_high: u32,
+    pub file_index_low: u32,
+    pub byte_len: u64,
+    pub mtime_100ns: u64,
+    pub sha256: Option<[u8; 32]>,
+}
+
+/// Outcome of attempting handle-bound Recycle Bin removal without permanent-delete fallback (A08).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifiedRecycleOutcome {
+    Recycled { original: PathBuf, bin_path: PathBuf },
+    NotFound,
+    PreservedConflict { path: PathBuf, reason: String },
+    FailedNoFallback { path: PathBuf, reason: String },
+}
+
+/// Outcome of attempting handle-bound non-recursive removal of an operation-created directory (A08).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifiedDirRemovalOutcome {
+    Removed,
+    NotFound,
+    NotEmptyPreserved,
+    ConflictPreserved(String),
+    Failed(String),
+}
+
+/// Verifies a copied file on a single locked `FILE_SHARE_READ` + `FILE_FLAG_OPEN_REPARSE_POINT`
+/// handle (`NodeIdentity`, non-reparse, `byte_len`, `mtime_100ns`, and `SHA-256`) and moves that
+/// exact open handle into the user's real `$Recycle.Bin\<SID>` via non-replacing `FileRenameInfo`.
+/// NEVER falls back to permanent deletion: if safe recycling cannot be guaranteed, the file is
+/// preserved untouched on disk.
+#[cfg(windows)]
+pub fn recycle_verified_file_handle_bound(spec: &VerifiedCopyFileSpec) -> VerifiedRecycleOutcome {
+    let Some(root) = drive_root(&spec.dst) else {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "cannot determine volume root for Recycle Bin".to_string(),
+        };
+    };
+    if !is_ntfs(&root) || !crate::organize::on_fixed_drive(Path::new(&root)) {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "volume does not support guaranteed safe NTFS Recycle Bin move; file preserved"
+                .to_string(),
+        };
+    }
+    let settings = crate::organize::bin_settings(Path::new(&root));
+    if bin_refuses(settings, true, spec.byte_len) {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "Recycle Bin is disabled or file exceeds its configured limit; file preserved instead of permanently deleting".to_string(),
+        };
+    }
+    let Some(sid) = crate::dock::startuser::current_sid() else {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "cannot resolve current user SID for Recycle Bin".to_string(),
+        };
+    };
+
+    // 1. Open, lock (`FILE_SHARE_READ`), and verify `spec.dst` FIRST (never unlocked before move!).
+    let locked_file = match open_and_verify_copied_handle(spec) {
+        Ok(f) => f,
+        Err(outcome) => return outcome,
+    };
+
+    let top = PathBuf::from(format!(r"{root}$Recycle.Bin"));
+    let bin = PathBuf::from(format!(r"{root}$Recycle.Bin\{sid}"));
+
+    // 2. Fresh profiles/sandboxes may not have `$Recycle.Bin\<SID>` yet: initialize it using a
+    //    0-byte owned scratch file through `IFileOperation` with `spare_unrecyclable = true` while
+    //    keeping `locked_file` pinned on `spec.dst` (zero TOCTOU gap!).
+    if !bin.is_dir() {
+        let _ = try_provision_recycle_bin_dir(&spec.dst);
+    }
+
+    if !bin.is_dir()
+        || is_reparse(&top)
+        || is_reparse(&bin)
+        || !owned_by_user_or_system(crate::security::owner_sid(&bin).as_deref(), &sid)
+    {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "user Recycle Bin directory unavailable or failed ownership/reparse check; file preserved".to_string(),
+        };
+    }
+    let Some(already) = held_in(&bin).or_else(|| bin_size(&root)) else {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "cannot verify Recycle Bin free quota safely; file preserved".to_string(),
+        };
+    };
+    if !crate::organize::bin_accepts(settings, already.saturating_add(spec.byte_len)) {
+        return VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: "Recycle Bin quota would be exceeded; file preserved instead of permanently deleting".to_string(),
+        };
+    }
+    move_verified_handle_to_bin_dir(locked_file, spec, &bin, true)
+}
+
+#[cfg(windows)]
+fn try_provision_recycle_bin_dir(dst: &Path) -> bool {
+    static INIT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let Some(parent) = dst.parent() else {
+        return false;
+    };
+    let nonce = INIT_SEQ.fetch_add(1, Ordering::Relaxed);
+    let scratch = parent.join(format!(".rf-bin-init-{}-{nonce}.tmp", std::process::id()));
+    let created = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&scratch);
+    if created.is_err() {
+        return false;
+    }
+    drop(created);
+    let tracker = Arc::new(Tracker::new(
+        Box::new(|_, _, _| {}),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ));
+    tracker.spare_unrecyclable.store(true, Ordering::Relaxed);
+    let res = crate::fileops::delete_tracked(
+        std::slice::from_ref(&scratch),
+        false,
+        tracker.clone(),
+    );
+    // Remove only the 0-byte scratch `$R`/`$I` pair reported on `tracker.results`.
+    for (_, bin_r) in tracker.results.lock().unwrap().drain(..) {
+        let _ = std::fs::remove_file(&bin_r);
+        if let Some(name) = bin_r.file_name().and_then(|n| n.to_str())
+            && let Some(rest) = name.strip_prefix("$R")
+        {
+            let _ = std::fs::remove_file(bin_r.with_file_name(format!("$I{rest}")));
+        }
+    }
+    // If shell refused recycling, remove the 0-byte owned scratch file.
+    if scratch.exists() {
+        let _ = std::fs::remove_file(&scratch);
+    }
+    matches!(res, Ok(true))
+}
+
+#[cfg(windows)]
+fn open_and_verify_copied_handle(
+    spec: &VerifiedCopyFileSpec,
+) -> Result<std::fs::File, VerifiedRecycleOutcome> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    const FILE_READ_DATA_RAW: u32 = 0x0001;
+    const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+    const DELETE_RAW: u32 = 0x0001_0000;
+    const SYNCHRONIZE_RAW: u32 = 0x0010_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+
+    let mut file = match std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_DATA_RAW | FILE_READ_ATTRIBUTES_RAW | DELETE_RAW | SYNCHRONIZE_RAW)
+        .share_mode(1) // FILE_SHARE_READ only: prevents concurrent writes/deletes/renames while verifying & moving
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+        .open(&spec.dst)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(VerifiedRecycleOutcome::NotFound);
+        }
+        Err(e) => {
+            return Err(VerifiedRecycleOutcome::FailedNoFallback {
+                path: spec.dst.clone(),
+                reason: format!("file is locked or inaccessible ({e}); preserved"),
+            });
+        }
+    };
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) } {
+        return Err(VerifiedRecycleOutcome::FailedNoFallback {
+            path: spec.dst.clone(),
+            reason: format!("GetFileInformationByHandle failed ({e}); preserved"),
+        });
+    }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+        return Err(VerifiedRecycleOutcome::PreservedConflict {
+            path: spec.dst.clone(),
+            reason: "destination became a reparse point after copy; preserved".to_string(),
+        });
+    }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) != 0 {
+        return Err(VerifiedRecycleOutcome::PreservedConflict {
+            path: spec.dst.clone(),
+            reason: "destination became a directory after copy; preserved".to_string(),
+        });
+    }
+    let actual_id = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
+    if actual_id
+        != (
+            spec.volume_serial,
+            spec.file_index_high,
+            spec.file_index_low,
+        )
+    {
+        return Err(VerifiedRecycleOutcome::PreservedConflict {
+            path: spec.dst.clone(),
+            reason: "destination file identity changed after copy; preserved".to_string(),
+        });
+    }
+    let byte_len = ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64);
+    let mtime_100ns = ((info.ftLastWriteTime.dwHighDateTime as u64) << 32)
+        | (info.ftLastWriteTime.dwLowDateTime as u64);
+    if byte_len != spec.byte_len || mtime_100ns != spec.mtime_100ns {
+        return Err(VerifiedRecycleOutcome::PreservedConflict {
+            path: spec.dst.clone(),
+            reason: "destination size or modification timestamp changed after copy; preserved"
+                .to_string(),
+        });
+    }
+    if let Some(expected_hash) = spec.sha256 {
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            match file.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => hasher.update(&buf[..n]),
+                Err(e) => {
+                    return Err(VerifiedRecycleOutcome::FailedNoFallback {
+                        path: spec.dst.clone(),
+                        reason: format!(
+                            "failed reading file for SHA-256 verification ({e}); preserved"
+                        ),
+                    });
+                }
+            }
+        }
+        let actual_hash: [u8; 32] = hasher.finalize().into();
+        if actual_hash != expected_hash {
+            return Err(VerifiedRecycleOutcome::PreservedConflict {
+                path: spec.dst.clone(),
+                reason: "destination content hash changed after copy (same-size/timestamp edit detected); preserved".to_string(),
+            });
+        }
+    }
+    Ok(file)
+}
+
+/// Core handle-bound verify-and-rename implementation targeting `bin` (reusable in isolated
+/// Sandbox unit tests with synthetic `$Recycle.Bin` folders).
+#[cfg(windows)]
+pub fn recycle_verified_file_to_bin_dir(
+    spec: &VerifiedCopyFileSpec,
+    bin: &Path,
+    notify_shell: bool,
+) -> VerifiedRecycleOutcome {
+    let locked_file = match open_and_verify_copied_handle(spec) {
+        Ok(f) => f,
+        Err(outcome) => return outcome,
+    };
+    move_verified_handle_to_bin_dir(locked_file, spec, bin, notify_shell)
+}
+
+#[cfg(windows)]
+fn move_verified_handle_to_bin_dir(
+    file: std::fs::File,
+    spec: &VerifiedCopyFileSpec,
+    bin: &Path,
+    notify_shell: bool,
+) -> VerifiedRecycleOutcome {
+    let deleted = now_filetime();
+    let mut seed =
+        deleted ^ (std::process::id() as u64).rotate_left(32) ^ (spec.file_index_low as u64);
+    let original_str = spec.dst.to_string_lossy();
+    let original_clean = original_str
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&original_str)
+        .to_string();
+
+    for _ in 0..32 {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let (r_name, i_name) = bin_names(&spec.dst, &six_of(seed >> 16));
+        let (r_path, i_path) = (bin.join(r_name), bin.join(i_name));
+        if r_path.exists() || i_path.exists() {
+            continue;
+        }
+        let mut info_f = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&i_path)
+        {
+            Ok(f) => f,
+            Err(_) => continue,
+        };
+        if std::io::Write::write_all(
+            &mut info_f,
+            &info_bytes(spec.byte_len, deleted, &original_clean),
+        )
+        .and_then(|()| info_f.sync_data())
+        .is_err()
+        {
+            drop(info_f);
+            let _ = std::fs::remove_file(&i_path);
+            return VerifiedRecycleOutcome::FailedNoFallback {
+                path: spec.dst.clone(),
+                reason: "failed writing Recycle Bin $I metadata; file preserved".to_string(),
+            };
+        }
+        drop(info_f);
+
+        // Move the EXACT open verified handle into `$R...` (zero TOCTOU gap!).
+        match crate::fastcopy::rename_handle_no_replace(&file, &r_path) {
+            Ok(()) => {
+                drop(file);
+                if notify_shell {
+                    notify_gone(&spec.dst, false);
+                    notify_bin();
+                }
+                return VerifiedRecycleOutcome::Recycled {
+                    original: spec.dst.clone(),
+                    bin_path: r_path,
+                };
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&i_path);
+                return VerifiedRecycleOutcome::FailedNoFallback {
+                    path: spec.dst.clone(),
+                    reason: format!("handle-bound Recycle Bin rename failed ({e}); file preserved"),
+                };
+            }
+        }
+    }
+    VerifiedRecycleOutcome::FailedNoFallback {
+        path: spec.dst.clone(),
+        reason: "exhausted unique Recycle Bin slot names; file preserved".to_string(),
+    }
+}
+
+/// Removes an operation-created directory ONLY if its open handle matches `expected_id`, is NOT
+/// a reparse point, and is genuinely empty (`FileDispositionInfo` fails atomically with
+/// `ERROR_DIR_NOT_EMPTY` if any child exists). Never recursive.
+#[cfg(windows)]
+pub fn remove_verified_empty_dir_handle_bound(
+    dir: &Path,
+    expected_id: (u32, u32, u32),
+) -> VerifiedDirRemovalOutcome {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        FILE_DISPOSITION_INFO, FileDispositionInfo, GetFileInformationByHandle,
+        SetFileInformationByHandle,
+    };
+    const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+    const DELETE_RAW: u32 = 0x0001_0000;
+    const FILE_FLAG_BACKUP_SEMANTICS_RAW: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+
+    let file = match std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES_RAW | DELETE_RAW)
+        .share_mode(1)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+        .open(dir)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return VerifiedDirRemovalOutcome::NotFound;
+        }
+        Err(e) => return VerifiedDirRemovalOutcome::Failed(format!("{e}")),
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) } {
+        return VerifiedDirRemovalOutcome::Failed(format!("GetFileInformationByHandle: {e}"));
+    }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0 {
+        return VerifiedDirRemovalOutcome::ConflictPreserved(
+            "directory became a reparse point; preserved".to_string(),
+        );
+    }
+    if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) == 0 {
+        return VerifiedDirRemovalOutcome::ConflictPreserved(
+            "directory was replaced by a file; preserved".to_string(),
+        );
+    }
+    let actual_id = (
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    );
+    if actual_id != expected_id {
+        return VerifiedDirRemovalOutcome::ConflictPreserved(
+            "directory identity changed after copy; preserved".to_string(),
+        );
+    }
+    let disp = FILE_DISPOSITION_INFO {
+        DeleteFile: true.into(),
+    };
+    match unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            (&disp as *const FILE_DISPOSITION_INFO).cast(),
+            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    } {
+        Ok(()) => VerifiedDirRemovalOutcome::Removed,
+        Err(e) => {
+            let win32 = (e.code().0 as u32) & 0xFFFF;
+            if win32 == 145 {
+                // ERROR_DIR_NOT_EMPTY: kernel atomically preserved non-empty directory.
+                VerifiedDirRemovalOutcome::NotEmptyPreserved
+            } else {
+                VerifiedDirRemovalOutcome::Failed(format!("{e}"))
+            }
+        }
+    }
+}
+
 /// Whether Windows is sure not to put an item of `size` bytes in the Recycle Bin, with the drive's bin `settings` and
 /// whether the drive is a fixed one: the bin is switched off, the item is bigger than the bin's set maximum, or the drive
 /// has no bin (a network or removable drive). Windows then asks to delete it permanently. Only what is sure: a drive

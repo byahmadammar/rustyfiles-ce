@@ -744,9 +744,102 @@ impl ByteProgress {
     }
 }
 
+/// Operation-owned destination artifact captured directly by the copy worker at publication time
+/// (A08: eliminates post-copy recursive directory enumeration and ownership inference).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommittedCopyArtifact {
+    File {
+        op_id: u64,
+        src: PathBuf,
+        dst: PathBuf,
+        volume_serial: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+        byte_len: u64,
+        mtime_100ns: u64,
+        sha256: Option<[u8; 32]>,
+        existed_before: bool,
+        overwrote_existing: bool,
+    },
+    CreatedDir {
+        op_id: u64,
+        dst: PathBuf,
+        volume_serial: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    },
+}
+
+static NEXT_TRACKER_OP_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Captures `(NodeIdentity, byte_len, mtime_100ns, sha256)` directly from an already-open
+/// regular non-reparse file handle. When `precomputed_sha256` is `None`, reads and hashes the
+/// file sequentially from the start of `file`.
+#[cfg(windows)]
+pub fn capture_file_artifact_from_handle(
+    op_id: u64,
+    src: PathBuf,
+    dst: PathBuf,
+    file: &mut std::fs::File,
+    precomputed_sha256: Option<[u8; 32]>,
+    overwrote_existing: bool,
+) -> std::io::Result<CommittedCopyArtifact> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+        .map_err(|e| std::io::Error::other(format!("GetFileInformationByHandle failed: {e}")))?;
+    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "destination handle is not a plain file",
+        ));
+    }
+    let byte_len = ((info.nFileSizeHigh as u64) << 32) | (info.nFileSizeLow as u64);
+    let mtime_100ns = ((info.ftLastWriteTime.dwHighDateTime as u64) << 32)
+        | (info.ftLastWriteTime.dwLowDateTime as u64);
+    let sha256 = match precomputed_sha256 {
+        Some(d) => Some(d),
+        None => {
+            file.seek(SeekFrom::Start(0))?;
+            let mut hasher = Sha256::new();
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                let n = file.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+            }
+            Some(hasher.finalize().into())
+        }
+    };
+    Ok(CommittedCopyArtifact::File {
+        op_id,
+        src,
+        dst,
+        volume_serial: info.dwVolumeSerialNumber,
+        file_index_high: info.nFileIndexHigh,
+        file_index_low: info.nFileIndexLow,
+        byte_len,
+        mtime_100ns,
+        sha256,
+        existed_before: overwrote_existing,
+        overwrote_existing,
+    })
+}
+
 /// Progress reporting for one operation. `on_progress(total, done, current_item)`;
 /// `total`/`done` are the shell's abstract work units (use done/total as a fraction).
 pub struct Tracker {
+    /// Unique operation ID used to scope worker-owned copy artifacts (`A08`).
+    pub op_id: u64,
     /// Bytes, when the engine counts them (see [`ByteProgress`]). Shared so the interface can
     /// keep a handle while the worker owns the tracker.
     pub bytes: Arc<ByteProgress>,
@@ -755,6 +848,8 @@ pub struct Tracker {
     /// (source, result) for every item the shell finished: the new copy/moved location, or the
     /// item's path inside the Recycle Bin for deletes. Used to build undo records.
     pub results: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
+    /// Exact operation-owned files and newly created directories recorded at publication time (A08).
+    pub committed_copy_artifacts: std::sync::Mutex<Vec<CommittedCopyArtifact>>,
     /// The work waits while this is set: our engine in its own loops, the shell's engine in its progress sink (`Sink::check`).
     pub paused: Arc<AtomicBool>,
     /// Copy speed limit in bytes per second; 0 = none (our engine only).
@@ -843,15 +938,25 @@ impl Tracker {
         }
     }
 
+    pub fn record_copy_artifact(&self, artifact: CommittedCopyArtifact) {
+        self.committed_copy_artifacts.lock().unwrap().push(artifact);
+    }
+
+    pub fn take_committed_copy_artifacts(&self) -> Vec<CommittedCopyArtifact> {
+        std::mem::take(&mut *self.committed_copy_artifacts.lock().unwrap())
+    }
+
     pub fn new(
         on_progress: Box<dyn Fn(u32, u32, Option<String>) + Send + Sync>,
         cancel: Arc<AtomicBool>,
     ) -> Self {
         Self {
+            op_id: NEXT_TRACKER_OP_ID.fetch_add(1, Ordering::Relaxed),
             bytes: Default::default(),
             on_progress,
             cancel,
             results: Default::default(),
+            committed_copy_artifacts: Default::default(),
             paused: Default::default(),
             limit: Default::default(),
             verify: Default::default(),
@@ -999,13 +1104,46 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     }
     fn PostCopyItem(
         &self,
-        _f: u32,
+        flags: u32,
         i: Ref<IShellItem>,
         _d: Ref<IShellItem>,
         _n: &PCWSTR,
         hr: HRESULT,
         c: Ref<IShellItem>,
     ) -> windows_core::Result<()> {
+        if hr.is_ok()
+            && let (Some(src), Some(dst)) =
+                (i.as_ref().and_then(item_path), c.as_ref().and_then(item_path))
+        {
+            // Shell fallback (`IFileOperation`): capture exact item identity at completion time
+            // without ever scanning destination trees post-copy (A08).
+            // Never claim a merged pre-existing directory; flag 0x0000_0008 = TSF_COPY_CREATION,
+            // 0x0000_0004 = TSF_OVERWRITE_EXIST.
+            const TSF_OVERWRITE_EXIST: u32 = 0x0000_0004;
+            let overwrote = (flags & TSF_OVERWRITE_EXIST) != 0;
+            if let Ok(meta) = std::fs::symlink_metadata(&dst)
+                && meta.is_file()
+                && !meta.file_type().is_symlink()
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .access_mode(0x0001 | 0x0080)
+                    .share_mode(1 | 2 | 4)
+                    .custom_flags(0x0020_0000)
+                    .open(&dst)
+                    && let Ok(art) = capture_file_artifact_from_handle(
+                        self.tracker.op_id,
+                        src,
+                        dst,
+                        &mut f,
+                        None,
+                        overwrote,
+                    )
+                {
+                    self.tracker.record_copy_artifact(art);
+                }
+            }
+        }
         self.record(hr, i, c);
         self.check()
     }

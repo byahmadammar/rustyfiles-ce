@@ -903,8 +903,17 @@ pub fn undo_run(rec: Record, on_done: Option<crate::status_center::OnDone>, cx: 
 
 /// Redo of a run (after an undo): the same moves, the same files to the Recycle Bin.
 pub fn redo_run(rec: Record, cx: &mut App) {
+    redo_run_with_done(rec, None, cx);
+}
+
+/// Redo of a run with an explicit completion callback (`ok == true` only when all steps succeeded).
+pub fn redo_run_with_done(
+    rec: Record,
+    on_done: Option<crate::status_center::OnDone>,
+    cx: &mut App,
+) {
     UNDONE.lock().unwrap().retain(|t| *t != rec.token);
-    crate::status_center::start(
+    crate::status_center::start_with(
         cx,
         t!("Yineleniyor: dosya düzenleme").to_string(),
         move |tracker| {
@@ -919,7 +928,10 @@ pub fn redo_run(rec: Record, cx: &mut App) {
             problems += rec.recycled.len() - present.len();
             if !present.is_empty() {
                 // (`false`: to the Recycle Bin)
-                rf_win::fileops::delete_tracked(&present, false, tracker)?;
+                let del_ok = rf_win::fileops::delete_tracked(&present, false, tracker)?;
+                if !del_ok {
+                    return Ok(false);
+                }
             }
             anyhow::ensure!(
                 problems == 0,
@@ -932,6 +944,7 @@ pub fn redo_run(rec: Record, cx: &mut App) {
             );
             Ok(true)
         },
+        on_done,
     );
 }
 

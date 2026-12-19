@@ -1172,7 +1172,7 @@ pub fn transfer_then(
     dest: std::path::PathBuf,
     after: impl FnOnce(Vec<std::path::PathBuf>, &mut App) + 'static,
 ) {
-    transfer_inner(cx, kind, sources, dest, true, Some(Box::new(after)));
+    transfer_inner(cx, kind, sources, dest, true, Some(Box::new(after)), None);
 }
 
 /// Pastes the clipboard's VIRTUAL files into `dest`: files that exist only in the program that copied them, which hands their bytes
@@ -1372,7 +1372,18 @@ pub fn transfer_ex(
     dest: std::path::PathBuf,
     record: bool,
 ) {
-    transfer_inner(cx, kind, sources, dest, record, None);
+    transfer_inner(cx, kind, sources, dest, record, None, None);
+}
+
+pub fn transfer_ex_with_done(
+    cx: &mut App,
+    kind: Transfer,
+    sources: Vec<std::path::PathBuf>,
+    dest: std::path::PathBuf,
+    record: bool,
+    done_cb: Option<OnDone>,
+) {
+    transfer_inner(cx, kind, sources, dest, record, None, done_cb);
 }
 
 pub(crate) fn phase_from_done_result(r: Result<bool, String>) -> OpPhase {
@@ -1413,6 +1424,15 @@ pub fn undo_move_group(
     dest: std::path::PathBuf,
     pairs: Vec<(std::path::PathBuf, std::path::PathBuf)>,
 ) {
+    undo_move_group_with_done(cx, dest, pairs, None);
+}
+
+pub fn undo_move_group_with_done(
+    cx: &mut App,
+    dest: std::path::PathBuf,
+    pairs: Vec<(std::path::PathBuf, std::path::PathBuf)>,
+    done_cb: Option<OnDone>,
+) {
     let sources: Vec<std::path::PathBuf> = pairs.iter().map(|(_, dst)| dst.clone()).collect();
     cx.defer(move |cx| {
         crate::workspace::release_paths(&sources, cx);
@@ -1426,6 +1446,7 @@ pub fn undo_move_group(
             None,
             Some(make_undo_post_pairs(expected)),
             true,
+            done_cb,
         );
     });
 }
@@ -1438,16 +1459,17 @@ fn transfer_inner(
     dest: std::path::PathBuf,
     record: bool,
     after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
+    done_cb: Option<OnDone>,
 ) {
     // a move takes the folders away: nothing of ours may hold one under them first (issue 1236; see `delete_ex`)
     if kind == Transfer::Move {
         cx.defer(move |cx| {
             crate::workspace::release_paths(&sources, cx);
-            transfer_now(cx, kind, sources, dest, record, after);
+            transfer_now_with_post_opts(cx, kind, sources, dest, record, after, None, false, done_cb);
         });
         return;
     }
-    transfer_now(cx, kind, sources, dest, record, after);
+    transfer_now_with_post_opts(cx, kind, sources, dest, record, after, None, false, done_cb);
 }
 
 /// Entries of an archive into the folder `dest`: extracted (only those entries) with progress, then copied into place. WHY
@@ -1495,7 +1517,7 @@ fn transfer_now(
     record: bool,
     after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
 ) {
-    transfer_now_with_post_opts(cx, kind, sources, dest, record, after, None, false);
+    transfer_now_with_post_opts(cx, kind, sources, dest, record, after, None, false, None);
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -1508,6 +1530,7 @@ fn transfer_now_with_post_opts(
     after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
     post_pairs: Option<PostPairs>,
     non_clobbering_collisions: bool,
+    done_cb: Option<OnDone>,
 ) {
     // into a folder inside an archive: add to the archive (copy semantics; RAR/ISO refuse)
     if let Some((archive, inner)) = crate::archive_view::split(&dest) {
@@ -1540,7 +1563,7 @@ fn transfer_now_with_post_opts(
         let (reread, noted) = reread_after();
         let preserved_warning = Arc::new(std::sync::Mutex::new(None::<String>));
         let preserved_warning_ui = preserved_warning.clone();
-        let on_done: OnDone = Box::new(move |_, cx: &mut App| {
+        let on_done: OnDone = Box::new(move |ok, cx: &mut App| {
             if let Some(msg) = preserved_warning_ui.lock().unwrap().take() {
                 if let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) {
                     let _ = w.update(cx, |_, window, cx| {
@@ -1552,6 +1575,9 @@ fn transfer_now_with_post_opts(
                         );
                     });
                 }
+            }
+            if let Some(cb) = done_cb {
+                cb(ok, cx);
             }
             if let Some(f) = after {
                 f(Vec::new(), cx);
@@ -1607,8 +1633,11 @@ fn transfer_now_with_post_opts(
         std::path::PathBuf,
     )>::new()));
     let tags_went = tag_moves.clone();
-    let on_done: OnDone = Box::new(move |_, cx: &mut App| {
+    let on_done: OnDone = Box::new(move |ok, cx: &mut App| {
         crate::tags::follow(cx, &std::mem::take(&mut *tag_moves.lock().unwrap()));
+        if let Some(cb) = done_cb {
+            cb(ok, cx);
+        }
         if let Some(f) = after {
             f(std::mem::take(&mut *arrived.lock().unwrap()), cx);
         }
@@ -1709,6 +1738,11 @@ pub(crate) fn execute_tracked_transfer_worker(
         )
     };
     let mut pairs = exec_tracker.results.lock().unwrap().clone();
+    let copy_artifacts = if kind == Transfer::Copy {
+        exec_tracker.take_committed_copy_artifacts()
+    } else {
+        Vec::new()
+    };
     let post_res = if let Some(post) = post_pairs {
         post(&mut pairs, &r)
     } else {
@@ -1736,7 +1770,9 @@ pub(crate) fn execute_tracked_transfer_worker(
     if record && !pairs.is_empty() {
         *marker.lock().unwrap() = pairs.first().map(|(_, made)| made.clone());
         let op = if kind == Transfer::Copy {
-            let stamps = crate::undo::stamp_copied_pairs(&pairs);
+            // A08: ownership comes EXCLUSIVELY from worker-captured commit artifacts,
+            // NEVER from post-copy recursive enumeration of destination directories!
+            let stamps = crate::undo::stamps_from_artifacts(&copy_artifacts);
             crate::undo::UndoOp::Copied { pairs, stamps }
         } else {
             crate::undo::UndoOp::Transferred { kind, pairs }
@@ -3000,15 +3036,31 @@ fn short_name(name: &str, most: usize) -> String {
 }
 
 pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, record: bool) {
+    delete_ex_with_done(cx, paths, permanent, record, None);
+}
+
+pub fn delete_ex_with_done(
+    cx: &mut App,
+    paths: Vec<std::path::PathBuf>,
+    permanent: bool,
+    record: bool,
+    done_cb: Option<OnDone>,
+) {
     // first nothing of ours may hold a folder under these (issue 1236): after the update that asked for the delete, as it updates
     // every window
     cx.defer(move |cx| {
         crate::workspace::release_paths(&paths, cx);
-        delete_now(cx, paths, permanent, record);
+        delete_now(cx, paths, permanent, record, done_cb);
     });
 }
 
-fn delete_now(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, record: bool) {
+fn delete_now(
+    cx: &mut App,
+    paths: Vec<std::path::PathBuf>,
+    permanent: bool,
+    record: bool,
+    done_cb: Option<OnDone>,
+) {
     // a pinned folder that is deleted leaves the sidebar (its question was answered before this)
     for p in &paths {
         crate::places::pins_follow(cx, p, None);
@@ -3035,7 +3087,10 @@ fn delete_now(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, rec
     let listed = paths.clone();
     let deleted = paths.clone();
     let (reread, noted) = reread_after();
-    let on_done: OnDone = Box::new(move |_, cx: &mut App| {
+    let on_done: OnDone = Box::new(move |ok, cx: &mut App| {
+        if let Some(cb) = done_cb {
+            cb(ok, cx);
+        }
         reread(cx);
         crate::disk_usage::forget_deleted(cx, deleted.clone());
         // what was deleted leaves the tags (only what is really gone: a part that failed keeps its tags)

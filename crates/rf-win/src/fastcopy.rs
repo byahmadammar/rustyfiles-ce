@@ -1614,7 +1614,10 @@ struct RawFileRenameInfoHeader {
 /// Atomically renames an already-opened `file` (or directory) `HANDLE` to `target_dst` with
 /// `ReplaceIfExists = FALSE` (`SetFileInformationByHandle(FileRenameInfo)`), never overwriting
 /// an existing path (`B03-02`).
-fn rename_handle_no_replace(file: &std::fs::File, target_dst: &Path) -> windows::core::Result<()> {
+pub(crate) fn rename_handle_no_replace(
+    file: &std::fs::File,
+    target_dst: &Path,
+) -> windows::core::Result<()> {
     use std::os::windows::io::AsRawHandle;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -3138,6 +3141,7 @@ fn stream_into_owned_handle_and_commit(
         let buf_len = (j.size as usize).clamp(4096, 1 << 20);
         let mut buf = vec![0u8; buf_len];
         let mut sent: u64 = 0;
+        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
         loop {
             run.wait_if_paused();
             if run.cancelled() {
@@ -3149,10 +3153,12 @@ fn stream_into_owned_handle_and_commit(
             if n == 0 {
                 break;
             }
+            sha2::Digest::update(&mut hasher, &buf[..n]);
             owned.file.write_all(&buf[..n]).map_err(io_to_job_error)?;
             sent += n as u64;
             run.add(n as u64, Some(&j.src));
         }
+        let copied_sha256: [u8; 32] = sha2::Digest::finalize(hasher).into();
         run.add(j.size.max(1).saturating_sub(sent), None);
 
         let src_inode = (
@@ -3249,6 +3255,18 @@ fn stream_into_owned_handle_and_commit(
                 .parent()
                 .and_then(|p| crate::fastdelete::dir_identity(p).ok())
         });
+        if !run.is_move
+            && let Ok(art) = crate::fileops::capture_file_artifact_from_handle(
+                run.tracker.op_id,
+                j.src.clone(),
+                j.dst.clone(),
+                &mut owned.file,
+                Some(copied_sha256),
+                j.replace,
+            )
+        {
+            run.tracker.record_copy_artifact(art);
+        }
         Ok(CopiedFile {
             src: j.src.clone(),
             dst: j.dst.clone(),
@@ -3533,9 +3551,24 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                                             }
                                         });
                                     }
-                                    let dst_id =
-                                        crate::fastdelete::file_identity_of_handle(&commit_handle)
-                                            .ok();
+                                    let mut commit_handle_mut = commit_handle;
+                                    if !run.is_move
+                                        && let Ok(art) =
+                                            crate::fileops::capture_file_artifact_from_handle(
+                                                run.tracker.op_id,
+                                                j.src.clone(),
+                                                j.dst.clone(),
+                                                &mut commit_handle_mut,
+                                                None,
+                                                j.replace,
+                                            )
+                                    {
+                                        run.tracker.record_copy_artifact(art);
+                                    }
+                                    let dst_id = crate::fastdelete::file_identity_of_handle(
+                                        &commit_handle_mut,
+                                    )
+                                    .ok();
                                     let dst_parent_id = commit_out.dst_parent_id.or_else(|| {
                                         j.dst
                                             .parent()
@@ -3744,8 +3777,21 @@ fn run_job_recorded(j: &Job, job_slot: usize, run: &Run) -> Result<Option<Copied
                                 PostPublishIssue::Journal(jerr) => JobError::Journal(jerr),
                             });
                         }
+                        let mut commit_handle_mut = commit_handle;
+                        if !run.is_move
+                            && let Ok(art) = crate::fileops::capture_file_artifact_from_handle(
+                                run.tracker.op_id,
+                                j.src.clone(),
+                                j.dst.clone(),
+                                &mut commit_handle_mut,
+                                None,
+                                j.replace,
+                            )
+                        {
+                            run.tracker.record_copy_artifact(art);
+                        }
                         let dst_id =
-                            crate::fastdelete::file_identity_of_handle(&commit_handle).ok();
+                            crate::fastdelete::file_identity_of_handle(&commit_handle_mut).ok();
                         let dst_parent_id = commit_out.dst_parent_id.or_else(|| {
                             j.dst
                                 .parent()
@@ -4444,6 +4490,17 @@ fn run_jobs_inner<'a>(
                 Ok(id) => {
                     verified_dst_dirs.insert(d.clone(), id);
                     created_new_dirs.insert(d.clone(), id);
+                    if kind == Transfer::Copy {
+                        tracker.record_copy_artifact(
+                            crate::fileops::CommittedCopyArtifact::CreatedDir {
+                                op_id: tracker.op_id,
+                                dst: d.clone(),
+                                volume_serial: id.0,
+                                file_index_high: id.1,
+                                file_index_low: id.2,
+                            },
+                        );
+                    }
                 }
                 Err(e) => {
                     log::warn!(
