@@ -541,7 +541,11 @@ impl CeSemVer {
             }
         };
         // Normalize project GitHub tag convention: `ce-1.3.0-beta.<N>` <-> `1.3.0-ce.<N>`.
+        // Keep other versions' `beta` identifiers untouched so `ce-1.3.1-beta.2 < 1.3.1-beta.10`.
         if had_ce_prefix
+            && major == 1
+            && minor == 3
+            && patch == 0
             && prerelease.len() == 2
             && prerelease[0].eq_ignore_ascii_case("beta")
             && prerelease[1].bytes().all(|b| b.is_ascii_digit())

@@ -25,15 +25,10 @@ function Parse-LibtestLog {
 
     $outerSummary = $null
     $runningDepth = 0
-    $awaitingParentFinish = $false
+    $pendingTestName = $null
     foreach ($line in $lines) {
         if ($line -match '^running\s+\d+\s+tests?$') {
             $runningDepth++
-            continue
-        }
-        # Detect start of a nested child-test run right after `test foo ... ` (without status yet).
-        if ($line -match '^test\s+\S+\s+\.\.\.\s*$') {
-            $awaitingParentFinish = $true
             continue
         }
         # Match ONLY outermost suite `test result:` lines (`runningDepth == 1`).
@@ -48,23 +43,38 @@ function Parse-LibtestLog {
                     filtered = [int]$Matches[6]
                 }
                 $runningDepth = 0
-                $awaitingParentFinish = $false
+                $pendingTestName = $null
             } else {
                 $runningDepth--
-                if ($runningDepth -eq 1) { $awaitingParentFinish = $false }
             }
             continue
         }
-        # Ignore nested child-test per-test lines (`runningDepth > 1`).
-        if ($runningDepth -le 1 -and -not $awaitingParentFinish) {
+        # Track ONLY outermost test outcomes (`runningDepth <= 1`); nested child lines are ignored
+        # until `runningDepth` decrements back to 1, when the parent's `ok`/`FAILED` line finishes `$pendingTestName`.
+        if ($runningDepth -le 1) {
             if ($line -match '^test\s+(\S+)\s+\.\.\.\s+(ok|FAILED|ignored)(?:\s|,|$)') {
                 $name = $Matches[1]
                 $status = $Matches[2]
+                $pendingTestName = $null
                 switch ($status) {
                     'ok'      { $passedTests.Add($name) }
                     'FAILED'  { $failedTests.Add($name) }
                     'ignored' { $ignoredTests.Add($name) }
                 }
+                continue
+            }
+            if ($line -match '^test\s+(\S+)\s+\.\.\.') {
+                $pendingTestName = $Matches[1]
+                continue
+            }
+            if ($null -ne $pendingTestName -and $line -match '^(ok|FAILED|ignored)(?:\s|,|$)') {
+                $status = $Matches[1]
+                switch ($status) {
+                    'ok'      { $passedTests.Add($pendingTestName) }
+                    'FAILED'  { $failedTests.Add($pendingTestName) }
+                    'ignored' { $ignoredTests.Add($pendingTestName) }
+                }
+                $pendingTestName = $null
                 continue
             }
         }

@@ -6630,6 +6630,14 @@ struct Loaded {
 /// Validates complete structural, arity, ordering, `B`/`P` presence, job-index, and identity
 /// consistency of a fastcopy `.jrn` record stream BEFORE any resume or discard action (A05).
 fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<(), String> {
+    validate_journal_structure_inner(records, path, true)
+}
+
+fn validate_journal_structure_inner(
+    records: &[Vec<String>],
+    path: &Path,
+    require_plan_jobs: bool,
+) -> Result<(), String> {
     if records.is_empty() {
         return Err(format!("journal '{}' is empty", path.display()));
     }
@@ -6764,9 +6772,18 @@ fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<()
                         path.display()
                     ));
                 };
-                if ix >= job_count
-                    || !parse_triple(&r[3])
-                    || !is_owned_stage_path(&r[2], &job_paths[ix].0, &job_paths[ix].1)
+                if !parse_triple(&r[3])
+                    || r[2].is_empty()
+                    || !(r[2].contains(".rfstage-") || r[2].ends_with(".rfpart"))
+                {
+                    return Err(format!(
+                        "journal '{}' has invalid T staging path at {line_no}",
+                        path.display()
+                    ));
+                }
+                if (require_plan_jobs || job_count > 0)
+                    && (ix >= job_count
+                        || !is_owned_stage_path(&r[2], &job_paths[ix].0, &job_paths[ix].1))
                 {
                     return Err(format!(
                         "journal '{}' has out-of-range or unowned T staging path at {line_no}",
@@ -6787,10 +6804,21 @@ fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<()
                         path.display()
                     ));
                 };
-                if ix >= job_count
-                    || !parse_triple(&r[4])
-                    || !is_owned_stage_path(&r[2], &job_paths[ix].0, &job_paths[ix].1)
-                    || !is_owned_stage_path(&r[3], &job_paths[ix].0, &job_paths[ix].1)
+                if !parse_triple(&r[4])
+                    || r[2].is_empty()
+                    || r[3].is_empty()
+                    || !(r[2].contains(".rfstage-") || r[2].ends_with(".rfpart"))
+                    || !(r[3].contains(".rfstage-") || r[3].ends_with(".rfpart"))
+                {
+                    return Err(format!(
+                        "journal '{}' has invalid TR staging path at {line_no}",
+                        path.display()
+                    ));
+                }
+                if (require_plan_jobs || job_count > 0)
+                    && (ix >= job_count
+                        || !is_owned_stage_path(&r[2], &job_paths[ix].0, &job_paths[ix].1)
+                        || !is_owned_stage_path(&r[3], &job_paths[ix].0, &job_paths[ix].1))
                 {
                     return Err(format!(
                         "journal '{}' has out-of-range or unowned TR staging path at {line_no}",
@@ -6811,15 +6839,28 @@ fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<()
                         path.display()
                     ));
                 };
-                if ix >= job_count
-                    || !job_replace_flags[ix]
-                    || !r[2].eq_ignore_ascii_case(&job_paths[ix].1)
-                    || r[3].eq_ignore_ascii_case(&job_paths[ix].0)
-                    || r[3].eq_ignore_ascii_case(&job_paths[ix].1)
-                    || Path::new(&r[3]).parent() != Path::new(&r[2]).parent()
+                let dst_parent = Path::new(&r[2]).parent();
+                let aside_parent = Path::new(&r[3]).parent();
+                let parent_ok = aside_parent == dst_parent
+                    || (aside_parent.is_some_and(is_rfstage_dir)
+                        && aside_parent.and_then(Path::parent) == dst_parent);
+                let prev_id_ok = r[6] == "-" || decode_opt_node_id(&r[6]).is_some();
+                let plan_ok = if require_plan_jobs || job_count > 0 {
+                    ix < job_count
+                        && job_replace_flags[ix]
+                        && r[2].eq_ignore_ascii_case(&job_paths[ix].1)
+                        && !r[3].eq_ignore_ascii_case(&job_paths[ix].0)
+                } else {
+                    true
+                };
+                if !plan_ok
+                    || r[2].is_empty()
+                    || r[3].is_empty()
+                    || r[3].eq_ignore_ascii_case(&r[2])
+                    || !parent_ok
                     || decode_opt_node_id(&r[4]).is_none()
                     || r[5].parse::<u32>().is_err()
-                    || decode_opt_node_id(&r[6]).is_none()
+                    || !prev_id_ok
                 {
                     return Err(format!(
                         "journal '{}' has inconsistent RA record at {line_no}",
@@ -6841,7 +6882,7 @@ fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<()
                         path.display()
                     ));
                 };
-                if ix >= job_count || !open_ra.contains(&ix) {
+                if require_plan_jobs && (ix >= job_count || !open_ra.remove(&ix)) {
                     return Err(format!(
                         "journal '{}' has RC without matching RA at {line_no}",
                         path.display()
@@ -6861,7 +6902,7 @@ fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<()
                         path.display()
                     ));
                 };
-                if ix >= job_count {
+                if require_plan_jobs && ix >= job_count {
                     return Err(format!(
                         "journal '{}' has out-of-range F index at {line_no}",
                         path.display()
@@ -7196,7 +7237,7 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     };
     out.has_corrupt_tail = report.has_corrupt_tail;
     let records = report.records;
-    if let Err(struct_err) = validate_journal_structure(&records, journal) {
+    if let Err(struct_err) = validate_journal_structure_inner(&records, journal, false) {
         out.errors.push(format!(
             "refusing destructive discard of structurally invalid journal: {struct_err}"
         ));

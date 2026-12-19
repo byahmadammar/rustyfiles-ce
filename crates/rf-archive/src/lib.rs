@@ -2195,23 +2195,51 @@ fn rename_handle_noreplace_win32(file: &fs::File, target: &Path) -> io::Result<(
     #[repr(C)]
     struct RawFileRenameInfoHeader {
         flags_or_replace: u32,
-        _pad: u32,
         root_dir: *mut core::ffi::c_void,
         file_name_length: u32,
         file_name_first: u16,
     }
-    let wide: Vec<u16> = target.as_os_str().encode_wide().collect();
-    let name_bytes = wide.len() * 2;
+    let abs_target = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(target)
+    };
+    let mut raw: Vec<u16> = abs_target.as_os_str().encode_wide().collect();
+    for c in raw.iter_mut() {
+        if *c == u16::from(b'/') {
+            *c = u16::from(b'\\');
+        }
+    }
+    let has_prefix = raw.starts_with(&[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16]);
+    let is_unc = raw.starts_with(&[b'\\' as u16, b'\\' as u16]);
+    let mut wide_nul: Vec<u16> = Vec::with_capacity(raw.len() + 9);
+    if !has_prefix {
+        if is_unc {
+            wide_nul.extend(r"\\?\UNC".encode_utf16());
+            wide_nul.extend_from_slice(&raw[1..]);
+        } else {
+            wide_nul.extend(r"\\?\".encode_utf16());
+            wide_nul.extend_from_slice(&raw);
+        }
+    } else {
+        wide_nul.extend_from_slice(&raw);
+    }
+    let chars_no_nul = wide_nul.len();
+    if chars_no_nul == 0 {
+        return Err(io::Error::from_raw_os_error(87));
+    }
+    wide_nul.push(0); // Kernelbase passes FileName as NUL-terminated PCWSTR to RtlDosPathNameToNtPathName_U!
     let name_offset = std::mem::offset_of!(RawFileRenameInfoHeader, file_name_first);
-    let total_size = (name_offset + name_bytes).max(std::mem::size_of::<RawFileRenameInfoHeader>());
+    let total_size =
+        (name_offset + wide_nul.len() * 2).max(std::mem::size_of::<RawFileRenameInfoHeader>());
     let mut buf = vec![0u64; total_size.div_ceil(8)];
     unsafe {
         let ptr = buf.as_mut_ptr() as *mut RawFileRenameInfoHeader;
         (*ptr).flags_or_replace = 0; // ReplaceIfExists = FALSE (strict non-replacing!)
         (*ptr).root_dir = core::ptr::null_mut();
-        (*ptr).file_name_length = name_bytes as u32;
+        (*ptr).file_name_length = (chars_no_nul * 2) as u32;
         let dst_chars = (buf.as_mut_ptr() as *mut u8).add(name_offset) as *mut u16;
-        core::ptr::copy_nonoverlapping(wide.as_ptr(), dst_chars, wide.len());
+        core::ptr::copy_nonoverlapping(wide_nul.as_ptr(), dst_chars, wide_nul.len());
         SetFileInformationByHandle(
             HANDLE(file.as_raw_handle()),
             FileRenameInfo,
