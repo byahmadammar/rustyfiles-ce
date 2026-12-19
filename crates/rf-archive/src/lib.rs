@@ -191,14 +191,92 @@ pub(crate) fn current_zone_id() -> Option<std::sync::Arc<[u8]>> {
     SOURCE_ZONE_ID.with(|z| z.borrow().clone())
 }
 
+static METADATA_WARNINGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Records a metadata propagation warning (e.g., `:Zone.Identifier:$DATA` > 64 KiB or write/sync failure).
+pub(crate) fn record_metadata_warning(msg: String) {
+    if let Ok(mut list) = METADATA_WARNINGS.lock() {
+        if list.len() < 64 && !list.contains(&msg) {
+            list.push(msg);
+        }
+    }
+}
+
+/// Drains any metadata warnings accumulated during recent archive extractions.
+pub fn drain_metadata_warnings() -> Vec<String> {
+    METADATA_WARNINGS
+        .lock()
+        .map(|mut l| std::mem::take(&mut *l))
+        .unwrap_or_default()
+}
+
+/// Captures `(volume_serial, file_index_high, file_index_low)` for an existing regular file without
+/// following symlinks/reparse points. Returns `Ok(None)` if the path does not exist.
+#[cfg(windows)]
+pub(crate) fn capture_regular_file_id(path: &Path) -> Result<Option<(u32, u32, u32)>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+    const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+    let f = match fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES_RAW)
+        .share_mode(1 | 2 | 4)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+        .open(path)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("Cannot inspect target '{}'", path.display()))),
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }
+        .map_err(|e| anyhow::anyhow!("Cannot inspect target identity '{}': {e}", path.display()))?;
+    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0 {
+        anyhow::bail!(
+            "{}",
+            crate::tr::tr("Yazılamadı: {path}").replace("{path}", &path.display().to_string())
+        );
+    }
+    Ok(Some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow)))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn capture_regular_file_id(_path: &Path) -> Result<Option<(u32, u32, u32)>> {
+    Ok(None)
+}
+
 #[cfg(windows)]
 fn read_zone_identifier(archive: &Path) -> Option<std::sync::Arc<[u8]>> {
-    use std::io::Read;
+    const MAX_ZONE_BYTES: usize = 64 * 1024;
     let mut ads = archive.as_os_str().to_owned();
     ads.push(":Zone.Identifier:$DATA");
-    let f = fs::File::open(Path::new(&ads)).ok()?;
+    let f = match fs::File::open(Path::new(&ads)) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound || matches!(e.raw_os_error(), Some(2 | 3 | 1 | 87)) => {
+            return None;
+        }
+        Err(e) => {
+            record_metadata_warning(format!("Failed reading Zone.Identifier on '{}': {e}", archive.display()));
+            return None;
+        }
+    };
     let mut buf = Vec::new();
-    f.take(64 * 1024).read_to_end(&mut buf).ok()?;
+    if let Err(e) = f.take((MAX_ZONE_BYTES + 1) as u64).read_to_end(&mut buf) {
+        record_metadata_warning(format!("Failed reading Zone.Identifier stream on '{}': {e}", archive.display()));
+        return None;
+    }
+    if buf.len() > MAX_ZONE_BYTES {
+        record_metadata_warning(format!(
+            "Zone.Identifier stream on '{}' exceeded 64 KiB and was NOT propagated",
+            archive.display()
+        ));
+        return None;
+    }
     (!buf.is_empty()).then(|| std::sync::Arc::from(buf))
 }
 
@@ -208,17 +286,26 @@ fn read_zone_identifier(_archive: &Path) -> Option<std::sync::Arc<[u8]>> {
 }
 
 #[cfg(windows)]
-pub(crate) fn write_zone_identifier(path: &Path, zone: &[u8]) {
+pub(crate) fn write_zone_identifier(path: &Path, zone: &[u8]) -> Result<(), String> {
     let mut ads = path.as_os_str().to_owned();
     ads.push(":Zone.Identifier:$DATA");
-    if let Ok(mut f) = fs::OpenOptions::new().write(true).create(true).truncate(true).open(Path::new(&ads)) {
-        let _ = f.write_all(zone);
-        let _ = f.sync_data();
-    }
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(Path::new(&ads))
+        .map_err(|e| format!("Zone.Identifier ADS could not be created on '{}': {e}", path.display()))?;
+    f.write_all(zone)
+        .map_err(|e| format!("Zone.Identifier ADS write failed on '{}': {e}", path.display()))?;
+    f.sync_data()
+        .map_err(|e| format!("Zone.Identifier ADS sync failed on '{}': {e}", path.display()))?;
+    Ok(())
 }
 
 #[cfg(not(windows))]
-pub(crate) fn write_zone_identifier(_path: &Path, _zone: &[u8]) {}
+pub(crate) fn write_zone_identifier(_path: &Path, _zone: &[u8]) -> Result<(), String> {
+    Ok(())
+}
 
 fn staging_rfpart_path(wanted: &Path, nonce: u64) -> PathBuf {
     let parent = wanted.parent().unwrap_or_else(|| Path::new("."));
@@ -251,17 +338,26 @@ pub(crate) fn create_staging_rfpart(wanted: &Path) -> io::Result<(File, PathBuf)
 }
 
 /// Commits a synced `.rfpart` staging file to `wanted`:
-/// - Writes NTFS `:Zone.Identifier:$DATA` when `zone` is present.
-/// - When `over` is `true`, verifies target type and calls `put_over` (`MOVEFILE_REPLACE_EXISTING`).
+/// - Writes NTFS `:Zone.Identifier:$DATA` when `zone` is present (recording explicit warning on failure).
+/// - When `over` is `true`, verifies target identity (`expected_id`) and type, clears `READONLY` only
+///   for replace, restores `READONLY` if replace fails, and calls `MOVEFILE_REPLACE_EXISTING`.
 /// - When `over` is `false`, uses non-replacing atomic `move_file_ex` retrying with numbered siblings
 ///   so existing files are NEVER overwritten. Returns `Ok(renamed)`.
 /// Removes `part` on any error.
-pub(crate) fn commit_staged_rfpart(part: &Path, wanted: &Path, over: bool, zone: Option<&[u8]>) -> Result<bool> {
-    if let Some(bytes) = zone {
-        write_zone_identifier(part, bytes);
+pub(crate) fn commit_staged_rfpart_checked(
+    part: &Path,
+    wanted: &Path,
+    over: bool,
+    expected_id: Option<(u32, u32, u32)>,
+    zone: Option<&[u8]>,
+) -> Result<bool> {
+    if let Some(bytes) = zone
+        && let Err(warn) = write_zone_identifier(part, bytes)
+    {
+        record_metadata_warning(warn);
     }
     let res = if over {
-        put_over(part, wanted).map(|_| false)
+        put_over_checked(part, wanted, expected_id).map(|_| false)
     } else {
         let mut candidate = unique_path(wanted, true);
         let mut attempts = 0u32;
@@ -305,6 +401,10 @@ pub(crate) fn commit_staged_rfpart(part: &Path, wanted: &Path, over: bool, zone:
         let _ = fs::remove_file(part);
     }
     res
+}
+
+pub(crate) fn commit_staged_rfpart(part: &Path, wanted: &Path, over: bool, zone: Option<&[u8]>) -> Result<bool> {
+    commit_staged_rfpart_checked(part, wanted, over, None, zone)
 }
 
 #[cfg(windows)]
@@ -1241,6 +1341,7 @@ impl<'a> Extractor<'a> {
         // Always stage into an exclusive hidden sibling `.<name>.<pid>.<nonce>.rfpart` file first.
         // Final commit uses MoveFileExW with MOVEFILE_REPLACE_EXISTING ONLY when Overwrite (`over`)
         // was explicitly selected; otherwise non-replacing atomic rename protects existing targets.
+        let expected_id = if over { capture_regular_file_id(&wanted)? } else { None };
         let (mut file, part) = create_staging_rfpart(&wanted)
             .with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &wanted.display().to_string()))?;
         let packed_len = ARCHIVE_PACKED_LEN.with(|c| c.get());
@@ -1280,7 +1381,7 @@ impl<'a> Extractor<'a> {
         })();
         drop(file);
         let zone = current_zone_id();
-        let commit = res.and_then(|n| commit_staged_rfpart(&part, &wanted, over, zone.as_deref()).map(|r| (n, r)));
+        let commit = res.and_then(|n| commit_staged_rfpart_checked(&part, &wanted, over, expected_id, zone.as_deref()).map(|r| (n, r)));
         match commit {
             Ok((n, was_renamed)) => {
                 if was_renamed {
@@ -1503,36 +1604,157 @@ fn renamed_as(answer: Option<&Taken>, at: PathBuf) -> PathBuf {
     }
 }
 
-/// Puts the finished file `new` in the place of `old` (explicit Overwrite only);
-/// refuses to replace a directory or symlink, and retries briefly while another program holds one of them.
-pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
-    if let Ok(meta) = fs::symlink_metadata(old)
-        && (meta.is_dir() || meta.file_type().is_symlink())
-    {
-        anyhow::bail!(
-            "{}",
-            crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
-        );
-    }
-    // Windows does not replace a read-only file (a copy clears the attribute too)
+/// Puts the finished file `new` in the place of `old` (explicit Overwrite only), verifying target
+/// identity (`expected_id`) when known, refusing directories/symlinks/reparse points, and restoring
+/// cleared `READONLY` attributes if replacement fails (Codex A09).
+pub(crate) fn put_over_checked(new: &Path, old: &Path, expected_id: Option<(u32, u32, u32)>) -> Result<()> {
     #[cfg(windows)]
-    if let Ok(mut p) = fs::metadata(old).map(|m| m.permissions())
-        && p.readonly()
+    let (target_id, orig_attrs, cleared_readonly) = {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
+            FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO,
+            FileBasicInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+        };
+        const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+        const FILE_WRITE_ATTRIBUTES_RAW: u32 = 0x0100;
+        const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+
+        match fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
+            .share_mode(1 | 2 | 4)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+            .open(old)
+        {
+            Ok(f) => {
+                let mut info = BY_HANDLE_FILE_INFORMATION::default();
+                unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }
+                    .map_err(|e| anyhow::anyhow!("Cannot inspect overwrite target '{}': {e}", old.display()))?;
+                if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0 {
+                    anyhow::bail!(
+                        "{}",
+                        crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+                    );
+                }
+                let actual = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+                if let Some(exp) = expected_id
+                    && actual != exp
+                {
+                    anyhow::bail!(
+                        "Overwrite target '{}' changed identity before commit; original preserved",
+                        old.display()
+                    );
+                }
+                let mut cleared = false;
+                if (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY.0) != 0 {
+                    let new_attrs = (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0)
+                        .max(FILE_ATTRIBUTE_NORMAL.0);
+                    let basic = FILE_BASIC_INFO {
+                        CreationTime: 0,
+                        LastAccessTime: 0,
+                        LastWriteTime: 0,
+                        ChangeTime: 0,
+                        FileAttributes: new_attrs,
+                    };
+                    if unsafe {
+                        SetFileInformationByHandle(
+                            HANDLE(f.as_raw_handle()),
+                            FileBasicInfo,
+                            (&basic as *const FILE_BASIC_INFO).cast(),
+                            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+                        )
+                    }
+                    .is_ok()
+                    {
+                        cleared = true;
+                    }
+                }
+                (Some(actual), info.dwFileAttributes, cleared)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (None, 0, false),
+            Err(_) => {
+                if let Ok(meta) = fs::symlink_metadata(old)
+                    && (meta.is_dir() || meta.file_type().is_symlink())
+                {
+                    anyhow::bail!(
+                        "{}",
+                        crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+                    );
+                }
+                if expected_id.is_some() {
+                    anyhow::bail!("Cannot re-verify overwrite target '{}' identity; aborted", old.display());
+                }
+                (None, 0, false)
+            }
+        }
+    };
+    #[cfg(not(windows))]
     {
-        p.set_readonly(false);
-        let _ = fs::set_permissions(old, p);
+        let _ = expected_id;
+        if let Ok(meta) = fs::symlink_metadata(old)
+            && (meta.is_dir() || meta.file_type().is_symlink())
+        {
+            anyhow::bail!(
+                "{}",
+                crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+            );
+        }
     }
+
     let mut tries = 0;
-    loop {
+    let res = loop {
         match move_file_ex(new, old, true) {
-            // (ERROR_SHARING_VIOLATION for the new one, ERROR_ACCESS_DENIED for the old one)
             Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && tries < 10 => {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            r => return r.with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())),
+            r => break r,
+        }
+    };
+    #[cfg(windows)]
+    if res.is_err() && cleared_readonly && let Some(exp_id) = target_id {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo,
+            GetFileInformationByHandle, SetFileInformationByHandle,
+        };
+        if let Ok(f) = fs::OpenOptions::new()
+            .access_mode(0x0080 | 0x0100)
+            .share_mode(1 | 2 | 4)
+            .custom_flags(0x0020_0000)
+            .open(old)
+        {
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            if unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }.is_ok()
+                && (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow) == exp_id
+            {
+                let basic = FILE_BASIC_INFO {
+                    CreationTime: 0,
+                    LastAccessTime: 0,
+                    LastWriteTime: 0,
+                    ChangeTime: 0,
+                    FileAttributes: orig_attrs,
+                };
+                let _ = unsafe {
+                    SetFileInformationByHandle(
+                        HANDLE(f.as_raw_handle()),
+                        FileBasicInfo,
+                        (&basic as *const FILE_BASIC_INFO).cast(),
+                        std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+                    )
+                };
+            }
         }
     }
+    res.with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string()))
+}
+
+pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
+    put_over_checked(new, old, None)
 }
 
 /// [`extract_asking`] for what has to be unpacked to be known: once into a work folder in `into` (same drive), then moved into place.
@@ -3832,7 +4054,7 @@ mod tests {
         // third-party (CC0) archives: not in the repository, see rarchive's tests/data/winrar
         let corpus = archive_test_data("tests/data/winrar");
         if !corpus.join("testfile.rar5.rar").exists() {
-            eprintln!("skipped: tests/data/winrar is not in the repository");
+            eprintln!("[SKIPPED_EXTERNAL_CORPUS: tests/data/winrar not present in repository]");
             return;
         }
         // RAR 5 and RAR 3.x (WinRAR's own), plain, solid, with recovery record, locked
@@ -4446,5 +4668,75 @@ mod tests {
         assert!(exceeds_stream_caps((64 << 20) + 1, u64::MAX, 1024, false));
         assert!(!exceeds_stream_caps((64 << 20) + 1, u64::MAX, 1024, true));
         assert!(exceeds_stream_caps(100, 99, 0, true));
+    }
+
+    #[test]
+    fn a09_put_over_checks_identity_restores_readonly_and_warns_on_large_zone_id() {
+        let dir = tmp("a09-overwrite");
+        let target = dir.join("target.txt");
+        fs::write(&target, b"OLD-TARGET").unwrap();
+        let orig_id = capture_regular_file_id(&target).unwrap().unwrap();
+
+        // 1. Target swapped to a different inode -> commit MUST fail and preserve substitute!
+        fs::remove_file(&target).unwrap();
+        fs::write(&target, b"SWAPPED-TARGET").unwrap();
+        let staged = dir.join(".target.rfpart");
+        fs::write(&staged, b"NEW-ARCHIVE-DATA").unwrap();
+        let err = commit_staged_rfpart_checked(&staged, &target, true, Some(orig_id), None)
+            .expect_err("swapped overwrite target must be rejected");
+        assert!(err.to_string().contains("changed identity"), "{err}");
+        assert_eq!(fs::read(&target).unwrap(), b"SWAPPED-TARGET");
+        assert!(!staged.exists(), ".rfpart must be cleaned up on failure");
+
+        // 2. Read-only target where replacement fails (staging locked / missing) -> READONLY restored!
+        let ro_target = dir.join("ro.txt");
+        fs::write(&ro_target, b"READONLY-DATA").unwrap();
+        let mut perms = fs::metadata(&ro_target).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&ro_target, perms).unwrap();
+        let ro_id = capture_regular_file_id(&ro_target).unwrap().unwrap();
+        let missing_stage = dir.join(".missing.rfpart");
+        assert!(put_over_checked(&missing_stage, &ro_target, Some(ro_id)).is_err());
+        assert!(
+            fs::metadata(&ro_target).unwrap().permissions().readonly(),
+            "READONLY attribute MUST be restored when overwrite replace fails"
+        );
+        let mut p_clear = fs::metadata(&ro_target).unwrap().permissions();
+        p_clear.set_readonly(false);
+        let _ = fs::set_permissions(&ro_target, p_clear);
+
+        // 3. Oversized > 64 KiB Zone.Identifier emits explicit metadata warning instead of silently dropping!
+        #[cfg(windows)]
+        {
+            let _ = drain_metadata_warnings();
+            let arch = dir.join("bigzone.zip");
+            fs::write(&arch, b"dummy").unwrap();
+            let mut ads = arch.as_os_str().to_owned();
+            ads.push(":Zone.Identifier:$DATA");
+            fs::write(Path::new(&ads), vec![b'Z'; 70 * 1024]).unwrap();
+            assert!(read_zone_identifier(&arch).is_none());
+            let warns = drain_metadata_warnings();
+            assert!(warns.iter().any(|w| w.contains("exceeded 64 KiB")), "{warns:?}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a03_rar_tracked_repo_fixtures_via_rarchive() {
+        let base = archive_test_data("tests/data");
+        let solid = base.join("volumes/vol-solid.rar");
+        if !solid.exists() {
+            eprintln!("[SKIPPED_TRACKED_FIXTURE: {}]", solid.display());
+            return;
+        }
+        let listed = list(&solid).expect("tracked solid RAR must list cleanly");
+        assert!(!listed.is_empty(), "tracked solid RAR must contain entries");
+        let enc = base.join("rar4-enc.rar");
+        assert!(enc.exists(), "tracked encrypted RAR fixture must exist");
+        let err = list(&enc).unwrap_err();
+        assert!(
+            err.downcast_ref::<PasswordError>().is_some() || err.to_string().to_lowercase().contains("parola") || err.to_string().to_lowercase().contains("password"),
+            "unexpected error for encrypted rar4 fixture: {err:?}"
+        );
     }
 }

@@ -1232,8 +1232,10 @@ fn transfer_now_with_post_opts(
         return;
     }
     // onto an FTP/SFTP server: pre-check remote target existence to avoid silent truncation,
-    // and for Move verify uploaded content cryptographically before deleting the local source.
-    // When verification is unavailable or fails, degrade safely to Copy-only and warn the user.
+    // Remote FTP/SFTP safety (Override #2 & Codex A04):
+    // - Automatic local source deletion on remote Move is hard-disabled in this release track.
+    // - Intra-batch duplicate basenames and pre-existing remote targets abort before upload.
+    // - Both Copy and Move stream-hash from single non-reparse handles and verify readback SHA-256.
     if rf_win::ftp::is_remote(&dest) {
         let url = dest.to_string_lossy().replace('\\', "/");
         let verb = match kind {
@@ -1262,49 +1264,15 @@ fn transfer_now_with_post_opts(
             }
             reread(cx);
         });
+        let is_rtl = crate::i18n::active().is_rtl();
         start_with(
             cx,
             title,
             move |_| {
                 noted.note(kind, &sources, &dest);
-                let existing = rf_win::remote::find_existing_targets(&sources, &url)?;
-                if !existing.is_empty() {
-                    anyhow::bail!(
-                        "{}: {}",
-                        t!("Uzak hedefte aynı adlı dosya zaten var; veri kaybını önlemek için işlem durduruldu"),
-                        existing.join(", ")
-                    );
-                }
-                if kind == Transfer::Move {
-                    let mut all_verified = true;
-                    let mut warning_reasons = Vec::new();
-                    for s in &sources {
-                        let v = rf_win::remote::upload_tree_verified(
-                            s,
-                            &url,
-                            rf_win::remote::MAX_REMOTE_VERIFY_BYTES,
-                        )?;
-                        if !rf_win::remote::may_delete_local_after_remote_move(&v) {
-                            all_verified = false;
-                            if let rf_win::remote::RemoteMoveVerification::PreservedLocalSource { reason, .. } = v {
-                                warning_reasons.push(reason);
-                            }
-                        }
-                    }
-                    if all_verified {
-                        fileops::delete(&sources, false)?;
-                    } else {
-                        let mut msg = t!("Uzak sunucudaki dosya içeriği doğrulanamadığı için işlem güvenli şekilde Kopyala olarak tamamlandı ve yerel kaynak korundu.").to_string();
-                        if !warning_reasons.is_empty() {
-                            msg.push_str("\n\n");
-                            msg.push_str(&warning_reasons.join("\n"));
-                        }
-                        *preserved_warning.lock().unwrap() = Some(msg);
-                    }
-                } else {
-                    for s in &sources {
-                        rf_win::remote::upload_tree(s, &url)?;
-                    }
+                let report = rf_win::remote::upload_and_verify_batch(&sources, &url)?;
+                if let Some(warn) = report.user_warning(kind == Transfer::Move, is_rtl) {
+                    *preserved_warning.lock().unwrap() = Some(warn);
                 }
                 Ok(true)
             },
@@ -1436,7 +1404,13 @@ pub(crate) fn execute_tracked_transfer_worker(
     *landed.lock().unwrap() = tops;
     if record && !pairs.is_empty() {
         *marker.lock().unwrap() = pairs.first().map(|(_, made)| made.clone());
-        crate::undo::push(crate::undo::UndoOp::Transferred { kind, pairs });
+        let op = if kind == Transfer::Copy {
+            let stamps = crate::undo::stamp_copied_pairs(&pairs);
+            crate::undo::UndoOp::Copied { pairs, stamps }
+        } else {
+            crate::undo::UndoOp::Transferred { kind, pairs }
+        };
+        crate::undo::push(op);
     }
     match (r, post_res) {
         (res, Ok(())) => res,
@@ -1565,22 +1539,25 @@ fn render_names(names: &[String], p: &Palette) -> AnyElement {
     el.into_any_element()
 }
 
-/// A copy or move cut off by a crash or a shutdown: asked about once the main window is up
-/// (Resume / Discard / Later), one job at a time.
+/// A copy, move, or batch rename cut off by a crash or a shutdown: asked about once the main window
+/// is up (explicit user confirmation required; NO silent auto-rollback per Codex A07).
 pub fn offer_resume(cx: &mut App) {
     let found = cx.background_spawn(async {
-        // let the window settle first; the scan itself is a directory listing
         std::thread::sleep(std::time::Duration::from_millis(700));
-        if let Some(rec) = crate::settings::recovery_dir() {
-            let restored = crate::bulk_rename::recover_interrupted_renames(&rec);
-            if restored > 0 {
-                log::info!("recovery: restored {restored} interrupted rename staging file(s)");
-            }
-        }
-        rf_win::fastcopy::interrupted()
+        let renames = crate::settings::recovery_dir()
+            .map(|rec| crate::bulk_rename::list_interrupted_renames(&rec))
+            .unwrap_or_default();
+        (renames, rf_win::fastcopy::interrupted())
     });
     cx.spawn(async move |cx| {
-        let list = found.await;
+        let (renames, list) = found.await;
+        if let Some(rn) = renames.into_iter().next() {
+            cx.update(|cx| {
+                let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
+                let _ = w.update(cx, |_, window, cx| ask_rename_recovery(rn, window, cx));
+            });
+            return;
+        }
         let Some(job) = list.into_iter().next() else { return };
         cx.update(|cx| {
             let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) else { return };
@@ -1590,52 +1567,39 @@ pub fn offer_resume(cx: &mut App) {
     .detach();
 }
 
-fn ask_resume(job: rf_win::fastcopy::Interrupted, window: &mut gpui_kit::Window, cx: &mut App) {
+fn ask_rename_recovery(rn: crate::bulk_rename::InterruptedRename, window: &mut gpui_kit::Window, cx: &mut App) {
     use crate::prompt::{Button, Kind};
-    let title = match job.kind {
-        Transfer::Copy => t!("Yarıda kalan bir kopyalama var"),
-        Transfer::Move => t!("Yarıda kalan bir taşıma var"),
+    let is_rtl = crate::i18n::active().is_rtl();
+    let title = if is_rtl {
+        "تم العثور على إعادة تسمية جماعية متوقفة"
+    } else {
+        "Interrupted batch rename found"
     };
-    let what = format!("{} → {}", named(&job.sources), short(&job.dest));
-    let msg = format!(
-        "{what}\n{} / {} {}\n\n{}",
-        job.done.min(job.files),
-        job.files,
-        t!("dosya tamamlandı"),
-        t!("Kaldığı yerden devam edilsin mi? Tamamlanan dosyalar kaynaklarıyla yeniden karşılaştırılır, yarım kalanlar baştan kopyalanır.")
-    );
-    let (j1, j2) = (job.clone(), job.clone());
+    let msg = if is_rtl {
+        format!(
+            "المجلد: {}\nالخطوات المسجلة: {}\n\nهل تريد التراجع عن الملفات المؤقتة واستعادة الأسماء الأصلية بأمان، أم الاحتفاظ بالسجل للفحص اليدوي؟",
+            rn.target_dir.display(),
+            rn.step_count
+        )
+    } else {
+        format!(
+            "Folder: {}\nRecorded steps: {}\n\nRoll back stranded temporary swap files to their original names safely, or keep the recovery journal for manual inspection?",
+            rn.target_dir.display(),
+            rn.step_count
+        )
+    };
+    let jpath = rn.journal.clone();
     crate::prompt::show(
         title,
         Some(msg),
         None,
         vec![
-            Button::new(t!("Devam et"), Kind::Primary, move |_, _, cx| {
-                resume_job(cx, j1.clone());
-                offer_resume(cx);
-                Ok(())
-            }),
-            Button::new(t!("Vazgeç"), Kind::Normal, move |_, window, cx| {
-                let outcome = rf_win::fastcopy::discard_safely(&j2.journal);
-                if !outcome.errors.is_empty() || !outcome.preserved_conflicts.is_empty() {
-                    let mut lines = Vec::new();
-                    if outcome.rolled_back > 0 {
-                        lines.push(format!("{} {}", t!("Geri yüklenen orijinal dosya:"), outcome.rolled_back));
-                    }
-                    for (dst, kept) in &outcome.preserved_conflicts {
-                        lines.push(format!(
-                            "{}\n  • {}\n  • {}",
-                            t!("Hedef dosya kesintiden sonra değiştiği için her iki sürüm de korundu:"),
-                            dst.display(),
-                            kept.display()
-                        ));
-                    }
-                    for err in &outcome.errors {
-                        lines.push(err.clone());
-                    }
+            Button::new(if is_rtl { "تراجع واستعادة" } else { "Roll back" }, Kind::Primary, move |_, window, cx| {
+                let out = crate::bulk_rename::rollback_rename_journal(&jpath);
+                if !out.errors.is_empty() || out.conflicts > 0 || out.has_corrupt_tail {
                     crate::prompt::notice(
                         t!("Kurtarma günlüğü uyarısı").to_string(),
-                        lines.join("\n"),
+                        out.errors.join("\n"),
                         window,
                         cx,
                     );
@@ -1643,11 +1607,88 @@ fn ask_resume(job: rf_win::fastcopy::Interrupted, window: &mut gpui_kit::Window,
                 offer_resume(cx);
                 Ok(())
             }),
-            Button::new(t!("Sonra"), Kind::Normal, |_, _, _| Ok(())),
+            Button::new(if is_rtl { "الاحتفاظ للفحص" } else { "Keep for inspection" }, Kind::Normal, |_, _, _| Ok(())),
         ],
         window,
         cx,
     );
+}
+
+fn ask_resume(job: rf_win::fastcopy::Interrupted, window: &mut gpui_kit::Window, cx: &mut App) {
+    use crate::prompt::{Button, Kind};
+    let title = if job.corrupt_or_incomplete {
+        t!("Kurtarma günlüğü uyarısı")
+    } else {
+        match job.kind {
+            Transfer::Copy => t!("Yarıda kalan bir kopyalama var"),
+            Transfer::Move => t!("Yarıda kalan bir taşıma var"),
+        }
+    };
+    let msg = if job.corrupt_or_incomplete {
+        format!(
+            "{}\n\n{}",
+            job.journal.display(),
+            t!("Kurtarma günlüğü eksik veya bozuk olduğu için güvenlik nedeniyle silinmedi. İsterseniz güvenli geri alma deneyebilir veya elle incelemek için saklayabilirsiniz.")
+        )
+    } else {
+        let what = format!("{} → {}", named(&job.sources), short(&job.dest));
+        format!(
+            "{what}\n{} / {} {}\n\n{}",
+            job.done.min(job.files),
+            job.files,
+            t!("dosya tamamlandı"),
+            t!("Kaldığı yerden devam edilsin mi? Tamamlanan dosyalar kaynaklarıyla yeniden karşılaştırılır, yarım kalanlar baştan kopyalanır.")
+        )
+    };
+    let (j1, j2) = (job.clone(), job.clone());
+    let mut buttons = Vec::new();
+    if !job.corrupt_or_incomplete {
+        buttons.push(Button::new(t!("Devam et"), Kind::Primary, move |_, _, cx| {
+            resume_job(cx, j1.clone());
+            offer_resume(cx);
+            Ok(())
+        }));
+    }
+    buttons.push(Button::new(t!("Vazgeç"), Kind::Normal, move |_, window, cx| {
+        let outcome = rf_win::fastcopy::discard_safely(&j2.journal);
+        if !outcome.errors.is_empty()
+            || !outcome.preserved_conflicts.is_empty()
+            || outcome.has_corrupt_tail
+            || !outcome.missing_uncommitted_aside.is_empty()
+        {
+            let mut lines = Vec::new();
+            if outcome.rolled_back > 0 {
+                lines.push(format!("{} {}", t!("Geri yüklenen orijinal dosya:"), outcome.rolled_back));
+            }
+            if outcome.has_corrupt_tail {
+                lines.push(format!("{} ({})", t!("Günlükte bozuk/kesik CRC sonu algılandı; günlük korundu."), j2.journal.display()));
+            }
+            for missing in &outcome.missing_uncommitted_aside {
+                lines.push(format!("{} {}", t!("Kaydedilmiş yedek dosya bulunamadı; günlük korundu:"), missing.display()));
+            }
+            for (dst, kept) in &outcome.preserved_conflicts {
+                lines.push(format!(
+                    "{}\n  • {}\n  • {}",
+                    t!("Hedef dosya kesintiden sonra değiştiği için her iki sürüm de korundu:"),
+                    dst.display(),
+                    kept.display()
+                ));
+            }
+            for err in &outcome.errors {
+                lines.push(err.clone());
+            }
+            crate::prompt::notice(
+                t!("Kurtarma günlüğü uyarısı").to_string(),
+                lines.join("\n"),
+                window,
+                cx,
+            );
+        }
+        offer_resume(cx);
+        Ok(())
+    }));
+    buttons.push(Button::new(t!("Sonra"), Kind::Normal, |_, _, _| Ok(())));
+    crate::prompt::show(title, Some(msg), None, buttons, window, cx);
 }
 
 /// Carries a cut-off job on in the Status Center, with its original plan.
@@ -1833,6 +1874,8 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
     // the folder holding the result, when it is a new one: opened afterwards if the user wants
     let made = Arc::new(parking_lot::Mutex::new(None::<std::path::PathBuf>));
     let made2 = made.clone();
+    let meta_warns = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+    let meta_warns_ui = meta_warns.clone();
     let taken = cx.global::<crate::settings::Settings>().extract_taken;
     let (reread, noted) = reread_after();
     let work = move |t: Arc<Tracker>| {
@@ -1867,8 +1910,10 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
         let mut prog = archive_progress(&t);
         let stop = || cancel.load(Ordering::Relaxed);
         let mut ask = |found: &[rf_archive::Clash]| ask_taken(&t, taken, &archive, found);
+        let _ = rf_archive::drain_metadata_warnings();
         match rf_archive::extract_asking(&archive, &into, place, &opts, &mut ask, &mut prog, &stop) {
             Ok((_, result)) => {
+                *meta_warns.lock() = rf_archive::drain_metadata_warnings();
                 *made2.lock() = (result != parent).then_some(result);
                 Ok(true)
             }
@@ -1884,6 +1929,19 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
     };
     let done: OnDone = Box::new(move |ok, cx| {
         reread(cx);
+        let warns = std::mem::take(&mut *meta_warns_ui.lock());
+        if !warns.is_empty() {
+            if let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) {
+                let _ = w.update(cx, |_, window, cx| {
+                    let title = if crate::i18n::active().is_rtl() {
+                        "تحذير بيانات الأرشيف الوصفية"
+                    } else {
+                        "Archive metadata warning"
+                    };
+                    crate::prompt::notice(title.to_string(), warns.join("\n"), window, cx);
+                });
+            }
+        }
         let dir = made.lock().take();
         if let (true, Some(dir), true) = (ok, dir, cx.global::<crate::settings::Settings>().open_after_extract) {
             if dir.is_dir() {

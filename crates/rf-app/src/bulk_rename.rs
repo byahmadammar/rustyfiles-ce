@@ -257,82 +257,237 @@ pub(crate) fn run_plan_without_undo(dir: &std::path::Path, pairs: &[(String, Str
     execute_plan_internal(dir, pairs).0
 }
 
-/// Scans `rec_dir` for interrupted batch-rename recovery journals (`rename-*.rnj`).
-/// Rolls back any stranded `~rf*.tmp` temporary swap files back to their original names using
-/// non-replacing atomic rename (`rename_no_replace`), leaving existing originals untouched.
-/// Removes each `.rnj` journal ONLY once all of its temporary swap files are resolved.
-pub fn recover_interrupted_renames(rec_dir: &std::path::Path) -> usize {
-    let Ok(rd) = std::fs::read_dir(rec_dir) else { return 0 };
-    let mut recovered = 0usize;
-    let my_pid_prefix = format!("rename-{}-", std::process::id());
+/// Describes an interrupted batch-rename recovery journal (`rename-*.rnj`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InterruptedRename {
+    pub journal: std::path::PathBuf,
+    pub target_dir: std::path::PathBuf,
+    pub step_count: usize,
+    pub has_corrupt_tail: bool,
+}
+
+/// Outcome of rolling back a single interrupted batch-rename `.rnj` journal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RenameRecoveryOutcome {
+    pub restored: usize,
+    pub conflicts: usize,
+    pub errors: Vec<String>,
+    pub has_corrupt_tail: bool,
+    pub journal_removed: bool,
+}
+
+fn capture_dir_id(path: &std::path::Path) -> Option<(u32, u32, u32)> {
+    rf_win::fastdelete::dir_identity(path).ok()
+}
+
+fn capture_file_id_str(path: &std::path::Path) -> String {
+    match rf_win::fastdelete::file_identity(path) {
+        Ok(id) => format!("{}:{}:{}", id.volume_serial, id.file_index_high, id.file_index_low),
+        Err(_) => "-".to_string(),
+    }
+}
+
+fn parse_triple_id(s: &str) -> Option<(u32, u32, u32)> {
+    if s == "-" || s.is_empty() {
+        return None;
+    }
+    let mut it = s.split(':');
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
+fn file_id_of_handle(path: &std::path::Path) -> std::io::Result<(u32, u32, u32)> {
+    let id = rf_win::fastdelete::file_identity(path)?;
+    Ok((id.volume_serial, id.file_index_high, id.file_index_low))
+}
+
+/// Discovers interrupted (unlocked) batch-rename `.rnj` journals in `rec_dir` without deleting or
+/// modifying any file on disk (Codex A07: never silently auto-rollback on startup!).
+pub fn list_interrupted_renames(rec_dir: &std::path::Path) -> Vec<InterruptedRename> {
+    let Ok(rd) = std::fs::read_dir(rec_dir) else { return Vec::new() };
+    let mut out = Vec::new();
     for entry in rd.flatten() {
         let path = entry.path();
         if path.extension().and_then(|x| x.to_str()) != Some("rnj") {
             continue;
         }
-        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        // Skip journals created by this live process unless running unit tests with explicit fake name.
-        if !cfg!(test) && fname.starts_with(&my_pid_prefix) {
+        // Exclusive Win32 write-lock check: skip journals held open by any live process.
+        if rf_win::journal::in_use(&path) {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let mut target_dir: Option<std::path::PathBuf> = None;
-        let mut steps: Vec<(String, String)> = Vec::new();
-        for line in text.lines() {
-            let parts: Vec<&str> = line.split('\t').collect();
-            match parts.as_slice() {
-                ["D", d] => target_dir = Some(std::path::PathBuf::from(d)),
-                ["S", from, to] => steps.push(((*from).to_string(), (*to).to_string())),
-                _ => {}
+        match rf_win::journal::read_checked(&path) {
+            Ok(report) => {
+                let target_dir = report
+                    .records
+                    .iter()
+                    .find(|r| r.first().map(String::as_str) == Some("D") && r.len() >= 2)
+                    .map(|r| std::path::PathBuf::from(&r[1]))
+                    .unwrap_or_default();
+                let step_count = report.records.iter().filter(|r| r.first().map(String::as_str) == Some("S")).count();
+                out.push(InterruptedRename {
+                    journal: path,
+                    target_dir,
+                    step_count,
+                    has_corrupt_tail: report.has_corrupt_tail,
+                });
+            }
+            Err(_) => {
+                out.push(InterruptedRename {
+                    journal: path,
+                    target_dir: std::path::PathBuf::new(),
+                    step_count: 0,
+                    has_corrupt_tail: true,
+                });
             }
         }
-        let Some(dir) = target_dir else { continue };
-        let mut unresolved = 0usize;
-        // Reverse order: if a file was moved `orig -> ~rf*.tmp` and never moved to its final name,
-        // restore `~rf*.tmp -> orig` without overwriting anything.
-        for (orig, tmp) in steps.iter().rev() {
-            if !tmp.starts_with("~rf") || !tmp.ends_with(".tmp") {
-                continue;
+    }
+    out.sort_by(|a, b| a.journal.cmp(&b.journal));
+    out
+}
+
+/// Rolls back stranded `~rf*.tmp` swap files recorded in a single `.rnj` journal, verifying
+/// directory `NodeIdentity` and per-step file `NodeIdentity` before non-replacing rename.
+/// Retains the `.rnj` file whenever any error, conflict, inode mismatch, or corrupt CRC tail occurs.
+pub fn rollback_rename_journal(journal_path: &std::path::Path) -> RenameRecoveryOutcome {
+    let mut out = RenameRecoveryOutcome::default();
+    if rf_win::journal::in_use(journal_path) {
+        out.errors.push(format!("rename journal '{}' is currently locked by a live process", journal_path.display()));
+        return out;
+    }
+    let report = match rf_win::journal::read_checked(journal_path) {
+        Ok(r) => r,
+        Err(e) => {
+            out.errors.push(format!("failed reading rename journal '{}': {e}", journal_path.display()));
+            return out;
+        }
+    };
+    out.has_corrupt_tail = report.has_corrupt_tail;
+
+    let mut target_dir: Option<(std::path::PathBuf, Option<(u32, u32, u32)>)> = None;
+    let mut steps: Vec<(usize, String, String, Option<(u32, u32, u32)>)> = Vec::new();
+    let mut committed = HashSet::<usize>::new();
+    for r in &report.records {
+        match r.first().map(String::as_str) {
+            Some("D") if r.len() >= 2 => {
+                let dir_id = r.get(2).and_then(|s| parse_triple_id(s));
+                target_dir = Some((std::path::PathBuf::from(&r[1]), dir_id));
             }
-            let tmp_path = dir.join(tmp);
-            let orig_path = dir.join(orig);
-            if tmp_path.exists() {
-                if !orig_path.exists() {
-                    if rf_win::fileops::rename_no_replace(&tmp_path, &orig_path).is_ok() {
-                        recovered += 1;
-                    } else {
-                        unresolved += 1;
-                    }
-                } else {
-                    unresolved += 1;
+            Some("S") if r.len() >= 5 => {
+                if let Ok(ix) = r[1].parse::<usize>() {
+                    steps.push((ix, r[2].clone(), r[3].clone(), parse_triple_id(&r[4])));
+                }
+            }
+            Some("S") if r.len() == 3 => {
+                steps.push((steps.len(), r[1].clone(), r[2].clone(), None));
+            }
+            Some("C") if r.len() >= 2 => {
+                if let Ok(ix) = r[1].parse::<usize>() {
+                    committed.insert(ix);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some((dir, expected_dir_id)) = target_dir else {
+        out.errors.push(format!("rename journal '{}' missing target directory record", journal_path.display()));
+        return out;
+    };
+    if let Some(exp_id) = expected_dir_id
+        && capture_dir_id(&dir) != Some(exp_id)
+    {
+        out.errors.push(format!("target directory '{}' identity changed; refusing automatic rename rollback", dir.display()));
+        return out;
+    }
+
+    for (ix, orig, tmp, expected_file_id) in steps.iter().rev() {
+        if committed.contains(ix) || !tmp.starts_with("~rf") || !tmp.ends_with(".tmp") {
+            continue;
+        }
+        let tmp_path = dir.join(tmp);
+        let orig_path = dir.join(orig);
+        if std::fs::symlink_metadata(&tmp_path).is_err() {
+            continue;
+        }
+        if let Some(exp_fid) = expected_file_id {
+            match file_id_of_handle(&tmp_path) {
+                Ok(actual) if actual == *exp_fid => {}
+                Ok(_) => {
+                    out.conflicts += 1;
+                    out.errors.push(format!("temp file '{}' identity mismatch; preserved untouched", tmp_path.display()));
+                    continue;
+                }
+                Err(e) => {
+                    out.errors.push(format!("cannot verify temp file '{}': {e}", tmp_path.display()));
+                    continue;
                 }
             }
         }
-        if unresolved == 0 {
-            let _ = std::fs::remove_file(&path);
+        if std::fs::symlink_metadata(&orig_path).is_ok() {
+            out.conflicts += 1;
+            continue;
+        }
+        match rf_win::fileops::rename_no_replace(&tmp_path, &orig_path) {
+            Ok(()) => out.restored += 1,
+            Err(e) => out.errors.push(format!("failed restoring '{}' -> '{}': {e}", tmp_path.display(), orig_path.display())),
         }
     }
-    recovered
+
+    if out.errors.is_empty() && out.conflicts == 0 && !out.has_corrupt_tail {
+        match std::fs::remove_file(journal_path) {
+            Ok(()) => out.journal_removed = true,
+            Err(e) => out.errors.push(format!("failed removing rename journal '{}': {e}", journal_path.display())),
+        }
+    }
+    out
 }
 
-fn write_rename_journal(dir: &std::path::Path, steps: &[rename::Step]) -> Option<std::path::PathBuf> {
-    let rec_dir = rf_win::fastcopy::journal_dir().or_else(crate::settings::recovery_dir)?;
-    std::fs::create_dir_all(&rec_dir).ok()?;
+/// Legacy helper delegating to explicit per-journal [`rollback_rename_journal`].
+#[allow(dead_code)]
+pub fn recover_interrupted_renames(rec_dir: &std::path::Path) -> usize {
+    list_interrupted_renames(rec_dir)
+        .into_iter()
+        .map(|j| rollback_rename_journal(&j.journal).restored)
+        .sum()
+}
+
+fn create_rename_journal(
+    rec_dir: &std::path::Path,
+    dir: &std::path::Path,
+    steps: &[rename::Step],
+) -> std::io::Result<(std::path::PathBuf, rf_win::journal::Writer)> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::fs::create_dir_all(rec_dir)?;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    let path = rec_dir.join(format!("rename-{}-{ts}.rnj", std::process::id()));
-    let mut content = format!("D\t{}\n", dir.display());
-    for s in steps {
-        content.push_str(&format!("S\t{}\t{}\n", s.from, s.to));
+    let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = rec_dir.join(format!("rename-{}-{ts}-{nonce:x}.rnj", std::process::id()));
+    let mut w = rf_win::journal::Writer::create(&path)?;
+    let dir_id = capture_dir_id(dir)
+        .map(|(v, h, l)| format!("{v}:{h}:{l}"))
+        .unwrap_or_else(|| "-".to_string());
+    let dir_str = dir.to_string_lossy().into_owned();
+    let written = (|| -> std::io::Result<()> {
+        w.record(&["D", &dir_str, &dir_id])?;
+        for (ix, s) in steps.iter().enumerate() {
+            let fid = capture_file_id_str(&dir.join(&s.from));
+            let ix_s = ix.to_string();
+            w.record(&["S", &ix_s, &s.from, &s.to, &fid])?;
+        }
+        w.sync()
+    })();
+    if let Err(e) = written {
+        drop(w);
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
     }
-    let mut f = std::fs::File::create(&path).ok()?;
-    std::io::Write::write_all(&mut f, content.as_bytes()).ok()?;
-    f.sync_data().ok()?;
-    Some(path)
+    Ok((path, w))
 }
 
-fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (Vec<String>, Vec<(String, String)>) {
+fn execute_plan_with_recovery_dir(
+    dir: &std::path::Path,
+    pairs: &[(String, String)],
+    rec_dir: Option<&std::path::Path>,
+) -> (Vec<String>, Vec<(String, String)>) {
     let pid = std::process::id();
     let tmp = |i: usize| {
         let mut n = 0;
@@ -346,7 +501,16 @@ fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (
     };
     let temps = std::cell::RefCell::new(std::collections::HashMap::<usize, String>::new());
     let steps = rename::plan(pairs, |i| temps.borrow_mut().entry(i).or_insert_with(|| tmp(i)).clone());
-    let journal_path = write_rename_journal(dir, &steps);
+    // Fail BEFORE renaming any file if `.rnj` creation or initial sync fails (Codex A07).
+    let mut journal_handle = match rec_dir {
+        Some(rd) => match create_rename_journal(rd, dir, &steps) {
+            Ok((jp, w)) => Some((jp, w)),
+            Err(e) => {
+                return (vec![format!("Batch rename aborted before making changes: failed creating recovery journal: {e}")], Vec::new());
+            }
+        },
+        None => None,
+    };
     let temp_names: HashSet<String> = temps.borrow().values().cloned().collect();
     let mut orig_of_tmp = std::collections::HashMap::<String, String>::new();
     for s in &steps {
@@ -357,7 +521,7 @@ fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (
     let mut errors = Vec::new();
     let mut succeeded = Vec::new();
     let mut dead: HashSet<String> = HashSet::new(); // temp names that never got created
-    for s in steps {
+    for (ix, s) in steps.into_iter().enumerate() {
         if dead.contains(&s.from) {
             continue;
         }
@@ -367,22 +531,34 @@ fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (
             if orig_of_tmp.contains_key(&s.to) {
                 dead.insert(s.to.clone());
             } else if let Some(orig) = orig_of_tmp.get(&s.from) {
-                // moving back in failed: put the file back under its original name without replacing anything
                 if let Err(re) = rf_win::fileops::rename_no_replace(&dir.join(&s.from), &dir.join(orig)) {
                     errors.push(format!("{orig} (kept as {}): {re}", s.from));
                 }
             }
-        } else if !temp_names.contains(&s.to) {
-            let from = orig_of_tmp.get(&s.from).cloned().unwrap_or_else(|| s.from.clone());
-            succeeded.push((from, s.to.clone()));
+        } else {
+            if let Some((_, ref mut w)) = journal_handle {
+                let ix_s = ix.to_string();
+                let _ = w.record(&["C", &ix_s]);
+                let _ = w.sync();
+            }
+            if !temp_names.contains(&s.to) {
+                let from = orig_of_tmp.get(&s.from).cloned().unwrap_or_else(|| s.from.clone());
+                succeeded.push((from, s.to.clone()));
+            }
         }
     }
-    if errors.is_empty()
-        && let Some(jp) = journal_path
-    {
-        let _ = std::fs::remove_file(jp);
+    if let Some((jp, w)) = journal_handle {
+        drop(w);
+        if errors.is_empty() {
+            let _ = std::fs::remove_file(jp);
+        }
     }
     (errors, succeeded)
+}
+
+fn execute_plan_internal(dir: &std::path::Path, pairs: &[(String, String)]) -> (Vec<String>, Vec<(String, String)>) {
+    let rec_dir = rf_win::fastcopy::journal_dir().or_else(crate::settings::recovery_dir);
+    execute_plan_with_recovery_dir(dir, pairs, rec_dir.as_deref())
 }
 
 fn checkbox(id: &'static str, label: &'static str, on: bool, p: &Palette) -> Stateful<Div> {
@@ -806,18 +982,76 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(&rec).unwrap();
         // Simulate crash after moving `a.txt` -> `~rf99999_0_0.tmp`
-        std::fs::write(dir.join("~rf99999_0_0.tmp"), b"SAVED-ALPHA").unwrap();
+        let tmp_p = dir.join("~rf99999_0_0.tmp");
+        std::fs::write(&tmp_p, b"SAVED-ALPHA").unwrap();
+        let dir_id = super::capture_dir_id(&dir).map(|(v, h, l)| format!("{v}:{h}:{l}")).unwrap();
+        let file_id = super::capture_file_id_str(&tmp_p);
         let rnj = rec.join("rename-99999-12345.rnj");
-        std::fs::write(
-            &rnj,
-            format!("D\t{}\nS\ta.txt\t~rf99999_0_0.tmp\nS\t~rf99999_0_0.tmp\tb.txt\n", dir.display()),
-        )
-        .unwrap();
+        {
+            let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["S", "0", "a.txt", "~rf99999_0_0.tmp", &file_id]).unwrap();
+            w.record(&["S", "1", "~rf99999_0_0.tmp", "b.txt", &file_id]).unwrap();
+            w.sync().unwrap();
+        }
         let restored = super::recover_interrupted_renames(&rec);
         assert_eq!(restored, 1);
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"SAVED-ALPHA");
-        assert!(!dir.join("~rf99999_0_0.tmp").exists());
+        assert!(!tmp_p.exists());
         assert!(!rnj.exists(), "resolved .rnj must be removed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a07_rnj_lock_skip_abort_before_rename_and_substituted_tmp_inode() {
+        let root = std::env::temp_dir().join(format!("rf-rnj-a07-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("work");
+        let rec = root.join("Recovery");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&rec).unwrap();
+
+        // 1. Live exclusive lock held on `.rnj` -> list_interrupted_renames MUST skip it.
+        let active_rnj = rec.join("rename-active-1.rnj");
+        let live_writer = rf_win::journal::Writer::create(&active_rnj).unwrap();
+        assert!(super::list_interrupted_renames(&rec).is_empty(), "locked .rnj must be skipped");
+        drop(live_writer);
+
+        // 2. Journal creation failure (file blocking rec_dir) -> aborts BEFORE renaming any file!
+        let src = dir.join("orig.txt");
+        std::fs::write(&src, b"KEEP-NAME").unwrap();
+        let bad_rec = root.join("not_a_dir");
+        std::fs::write(&bad_rec, b"blocker").unwrap();
+        let (errs, done) = super::execute_plan_with_recovery_dir(
+            &dir,
+            &[("orig.txt".to_string(), "renamed.txt".to_string())],
+            Some(&bad_rec),
+        );
+        assert!(!errs.is_empty());
+        assert!(done.is_empty());
+        assert!(src.is_file(), "source must remain untouched when .rnj cannot be created");
+        assert!(!dir.join("renamed.txt").exists());
+
+        // 3. Substituted `~rf*.tmp` inode -> rollback preserves substitute & retains `.rnj`.
+        let swap_tmp = dir.join("~rf88888_0_0.tmp");
+        std::fs::write(&swap_tmp, b"OLD").unwrap();
+        let orig_fid = super::capture_file_id_str(&swap_tmp);
+        std::fs::remove_file(&swap_tmp).unwrap();
+        std::fs::write(&swap_tmp, b"UNRELATED-SUBSTITUTE").unwrap();
+        let dir_id = super::capture_dir_id(&dir).map(|(v, h, l)| format!("{v}:{h}:{l}")).unwrap();
+        let swap_rnj = rec.join("rename-88888-swap.rnj");
+        {
+            let mut w = rf_win::journal::Writer::create(&swap_rnj).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["S", "0", "alpha.txt", "~rf88888_0_0.tmp", &orig_fid]).unwrap();
+            w.sync().unwrap();
+        }
+        let outcome = super::rollback_rename_journal(&swap_rnj);
+        assert_eq!(outcome.conflicts, 1);
+        assert!(!outcome.journal_removed);
+        assert!(swap_rnj.is_file());
+        assert_eq!(std::fs::read(&swap_tmp).unwrap(), b"UNRELATED-SUBSTITUTE");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }

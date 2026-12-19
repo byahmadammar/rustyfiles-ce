@@ -1,24 +1,59 @@
 //! Shutdown/logoff journal flush protection (`WM_QUERYENDSESSION` + `ShutdownBlockReasonCreate`).
 //!
-//! Uses direct Win32 `user32.dll` declarations so `Cargo.lock` remains untouched under
-//! `--locked --offline`.
+//! Checkpoint A-v2 / A17 Hardening:
+//! - Maintains an active-job sync hook registry (`register_sync_hook` returning RAII [`ActiveSyncGuard`])
+//!   so `WM_QUERYENDSESSION` pauses active copy/archive/rename workers before new commit steps and
+//!   synchronously flushes every open `.jrn`, `.rnj`, and `.rfpart` handle via `FlushFileBuffers`
+//!   (`sync_data()`), alongside `folder_history::flush_now()` and `Settings::save()`.
+//! - Handles cancelled session-end (`WM_ENDSESSION` with `wparam == 0`) by clearing shutdown state
+//!   and waking paused workers cleanly so transfers resume without hanging.
+//! - Uses direct Win32 `user32.dll` declarations so `Cargo.lock` remains untouched under `--locked --offline`.
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex as StdMutex, OnceLock};
 
 use parking_lot::Mutex;
 
 static FLUSHER: OnceLock<Mutex<Option<Box<dyn Fn() + Send + Sync>>>> = OnceLock::new();
+static SYNC_HOOKS: OnceLock<Mutex<HashMap<u64, Arc<dyn Fn() + Send + Sync>>>> = OnceLock::new();
+static NEXT_HOOK_ID: AtomicU64 = AtomicU64::new(1);
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+static FLUSH_GATE: OnceLock<(StdMutex<bool>, Condvar)> = OnceLock::new();
 static LAST_MAIN_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+fn flush_gate() -> &'static (StdMutex<bool>, Condvar) {
+    FLUSH_GATE.get_or_init(|| (StdMutex::new(false), Condvar::new()))
+}
+
+fn sync_hooks() -> &'static Mutex<HashMap<u64, Arc<dyn Fn() + Send + Sync>>> {
+    SYNC_HOOKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// RAII token removing a registered active-job sync hook when the job/file closes.
+pub struct ActiveSyncGuard(u64);
+
+impl Drop for ActiveSyncGuard {
+    fn drop(&mut self) {
+        sync_hooks().lock().remove(&self.0);
+    }
+}
+
+/// Registers an active `.jrn`, `.rnj`, or `.rfpart` handle sync hook invoked synchronously
+/// during `WM_QUERYENDSESSION` / `WM_ENDSESSION` before Windows terminates the process.
+pub fn register_sync_hook(cb: impl Fn() + Send + Sync + 'static) -> ActiveSyncGuard {
+    let id = NEXT_HOOK_ID.fetch_add(1, Ordering::Relaxed);
+    sync_hooks().lock().insert(id, Arc::new(cb));
+    ActiveSyncGuard(id)
+}
 
 /// Returns the most recently hooked main window HWND (or `0` when none is registered).
 pub fn last_window_hwnd() -> isize {
     LAST_MAIN_HWND.load(Ordering::Acquire)
 }
 
-/// Registers a callback invoked during `WM_QUERYENDSESSION` / `WM_ENDSESSION` to flush
-/// settings and active recovery journals cleanly before process termination.
+/// Registers a global callback invoked during `WM_QUERYENDSESSION` / `WM_ENDSESSION` to flush
+/// settings and folder history cleanly before process termination.
 pub fn set_flush_callback(cb: impl Fn() + Send + Sync + 'static) {
     let slot = FLUSHER.get_or_init(|| Mutex::new(None));
     *slot.lock() = Some(Box::new(cb));
@@ -29,14 +64,54 @@ pub fn is_shutting_down() -> bool {
     SHUTTING_DOWN.load(Ordering::Acquire)
 }
 
-/// Flushes registered state/journal callbacks synchronously and records shutdown state.
+/// Blocks active worker threads from beginning a new file replace/rename step while a
+/// `WM_QUERYENDSESSION` flush barrier is active. Returns immediately once flushing completes
+/// or if Windows cancels the shutdown (`WM_ENDSESSION(wparam=0)`).
+pub fn wait_if_flushing() {
+    let (mu, cv) = flush_gate();
+    let Ok(mut flushing) = mu.lock() else { return };
+    while *flushing {
+        flushing = cv.wait(flushing).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
+/// Flushes registered global state callbacks AND every active `.jrn`/`.rnj`/`.rfpart` sync hook
+/// synchronously under the shutdown barrier. Never panics inside `WndProc` even if a hook errors.
 pub fn flush_for_shutdown() {
     SHUTTING_DOWN.store(true, Ordering::Release);
+    {
+        let (mu, _) = flush_gate();
+        if let Ok(mut flushing) = mu.lock() {
+            *flushing = true;
+        }
+    }
+    let hooks: Vec<Arc<dyn Fn() + Send + Sync>> = sync_hooks().lock().values().cloned().collect();
+    for hook in hooks {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook()));
+    }
     if let Some(slot) = FLUSHER.get() {
         let guard = slot.lock();
         if let Some(cb) = guard.as_ref() {
-            cb();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
         }
+    }
+    {
+        let (mu, cv) = flush_gate();
+        if let Ok(mut flushing) = mu.lock() {
+            *flushing = false;
+            cv.notify_all();
+        }
+    }
+}
+
+/// Clears shutdown state when Windows cancels logoff/shutdown (`WM_ENDSESSION` with `wparam == 0`),
+/// waking any paused transfer/rename workers cleanly.
+pub fn cancel_shutdown_state() {
+    SHUTTING_DOWN.store(false, Ordering::Release);
+    let (mu, cv) = flush_gate();
+    if let Ok(mut flushing) = mu.lock() {
+        *flushing = false;
+        cv.notify_all();
     }
 }
 
@@ -86,6 +161,8 @@ mod win32 {
                 super::ShutdownBlockGuard::acquire(key, "Flushing active recovery journals");
             super::flush_for_shutdown();
             drop(guard);
+        } else if msg == WM_ENDSESSION && wparam.0 == 0 {
+            super::cancel_shutdown_state();
         }
         let prev = prev_procs().lock().get(&key).copied().unwrap_or(0);
         if msg == WM_NCDESTROY {
@@ -134,8 +211,7 @@ mod win32 {
     }
 }
 
-/// Installs a `WM_QUERYENDSESSION` / `WM_ENDSESSION` WndProc hook on `hwnd_raw` to flush active
-/// recovery journals and settings synchronously before Windows ends the session.
+/// Installs a `WM_QUERYENDSESSION` / `WM_ENDSESSION` WndProc hook on `hwnd_raw`.
 pub fn install_window_hook(hwnd_raw: isize) {
     if hwnd_raw != 0 {
         LAST_MAIN_HWND.store(hwnd_raw, Ordering::Release);
@@ -146,8 +222,7 @@ pub fn install_window_hook(hwnd_raw: isize) {
     let _ = hwnd_raw;
 }
 
-/// RAII guard that registers a Windows shutdown block reason while critical recovery journals or
-/// active transfers are flushed, and clears it automatically on drop.
+/// RAII guard registering a Windows shutdown block reason while critical recovery journals flush.
 pub struct ShutdownBlockGuard {
     hwnd_raw: isize,
     active: bool,
@@ -183,17 +258,39 @@ impl Drop for ShutdownBlockGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     #[test]
-    fn flush_for_shutdown_invokes_registered_callback() {
-        let hit = Arc::new(AtomicBool::new(false));
-        let hit_cb = hit.clone();
+    fn a17_flush_barrier_runs_active_hooks_handles_panics_and_cancels_cleanly() {
+        let global_hit = Arc::new(AtomicBool::new(false));
+        let gcb = global_hit.clone();
         set_flush_callback(move || {
-            hit_cb.store(true, Ordering::SeqCst);
+            gcb.store(true, Ordering::SeqCst);
         });
+
+        let hook_hit = Arc::new(AtomicBool::new(false));
+        let hcb = hook_hit.clone();
+        let guard = register_sync_hook(move || {
+            hcb.store(true, Ordering::SeqCst);
+        });
+        let _panic_guard = register_sync_hook(|| {
+            panic!("simulated transient handle flush error");
+        });
+
         flush_for_shutdown();
-        assert!(hit.load(Ordering::SeqCst));
+        assert!(global_hit.load(Ordering::SeqCst));
+        assert!(hook_hit.load(Ordering::SeqCst), "active handle sync hook must run synchronously");
         assert!(is_shutting_down());
+
+        // Simulated WM_ENDSESSION(wparam = 0) cancels shutdown cleanly so workers resume.
+        cancel_shutdown_state();
+        assert!(!is_shutting_down());
+        wait_if_flushing();
+
+        // Dropping RAII guard unregisters the sync hook.
+        hook_hit.store(false, Ordering::SeqCst);
+        drop(guard);
+        flush_for_shutdown();
+        assert!(!hook_hit.load(Ordering::SeqCst));
+        cancel_shutdown_state();
     }
 }

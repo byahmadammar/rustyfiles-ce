@@ -1138,15 +1138,26 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(shell::probe::ARG) {
         std::process::exit(shell::probe::run());
     }
-    // CE Stable headless installer/uninstaller lifecycle hooks (no GUI, zero upstream interaction).
+    // CE Stable headless installer/uninstaller lifecycle hooks (no GUI, fail-closed per Codex A19/A20).
     match std::env::args().nth(1).as_deref() {
         Some("--ce-check-unresolved-recovery") => {
             if let Some(rec) = settings::recovery_dir() {
                 rf_win::fastcopy::set_recovery_dirs(rec, settings::legacy_ce_journal_dirs());
             }
-            let count = rf_win::fastcopy::total_unresolved_recovery_count();
-            println!("{count}");
-            std::process::exit(if count > 0 { 20 } else { 0 });
+            match rf_win::fastcopy::total_unresolved_recovery_count_strict() {
+                Ok(0) => {
+                    println!("0");
+                    std::process::exit(0);
+                }
+                Ok(count) => {
+                    println!("{count}");
+                    std::process::exit(20);
+                }
+                Err(err) => {
+                    eprintln!("recovery check failed closed: {err}");
+                    std::process::exit(21);
+                }
+            }
         }
         Some("--ce-backup-settings") => {
             let code = match backups::snapshot_now("cli-backup") {
@@ -1160,21 +1171,75 @@ pub fn main() {
         }
         Some("--ce-quit-running") => {
             let app = rf_win::single_instance::instance_name();
+            let dock = "rustyfiles-ce-dock";
+            let _ = rf_win::single_instance::send_to(dock, "stop");
             let _ = rf_win::single_instance::send_to(&app, search_pipe::QUIT_MSG);
+            // Wait up to 8 seconds for the single-instance mutex to be released (full OS process exit).
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+            let mut last_send = std::time::Instant::now();
+            while rf_win::single_instance::is_instance_running(&app)
+                || rf_win::single_instance::is_instance_running(dock)
+            {
+                if std::time::Instant::now() >= deadline {
+                    eprintln!("running RustyFiles CE instance did not exit within 8 s");
+                    std::process::exit(22);
+                }
+                if last_send.elapsed() >= std::time::Duration::from_secs(1) {
+                    let _ = rf_win::single_instance::send_to(dock, "stop");
+                    let _ = rf_win::single_instance::send_to(&app, search_pipe::QUIT_MSG);
+                    last_send = std::time::Instant::now();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             std::process::exit(0);
         }
         Some("--ce-before-uninstall") => {
             let app = rf_win::single_instance::instance_name();
+            let dock = "rustyfiles-ce-dock";
+            let _ = rf_win::single_instance::send_to(dock, "stop");
             let _ = rf_win::single_instance::send_to(&app, search_pipe::QUIT_MSG);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+            let mut last_send = std::time::Instant::now();
+            let mut still_running = false;
+            while rf_win::single_instance::is_instance_running(&app)
+                || rf_win::single_instance::is_instance_running(dock)
+            {
+                if std::time::Instant::now() >= deadline {
+                    still_running = true;
+                    break;
+                }
+                if last_send.elapsed() >= std::time::Duration::from_secs(1) {
+                    let _ = rf_win::single_instance::send_to(dock, "stop");
+                    let _ = rf_win::single_instance::send_to(&app, search_pipe::QUIT_MSG);
+                    last_send = std::time::Instant::now();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             if let Some(rec) = settings::recovery_dir() {
                 rf_win::fastcopy::set_recovery_dirs(rec, settings::legacy_ce_journal_dirs());
             }
-            let unresolved = rf_win::fastcopy::total_unresolved_recovery_count();
+            let recovery_check = rf_win::fastcopy::total_unresolved_recovery_count_strict();
+            let mut reg_err = false;
             if let Ok(exe) = std::env::current_exe() {
-                let _ = rf_win::dialogs::set_run_value_in_for_exe(rf_win::dialogs::RUN_KEY, rf_win::dialogs::RUN_VALUE, &exe, &[], false);
-                let _ = rf_win::dialog_reg::disable_for_owner(&exe.display().to_string(), rf_win::dialog_reg::CLASSES);
+                if let Err(e) = rf_win::dialogs::set_run_value_in_for_exe(rf_win::dialogs::RUN_KEY, rf_win::dialogs::RUN_VALUE, &exe, &[], false) {
+                    eprintln!("before-uninstall run-key cleanup failed: {e}");
+                    reg_err = true;
+                }
+                if let Err(e) = rf_win::dialog_reg::disable_for_owner(&exe.display().to_string(), rf_win::dialog_reg::CLASSES) {
+                    eprintln!("before-uninstall dialog registration cleanup failed: {e}");
+                    reg_err = true;
+                }
             }
-            std::process::exit(if unresolved > 0 { 20 } else { 0 });
+            match recovery_check {
+                Err(err) => {
+                    eprintln!("before-uninstall recovery check failed closed: {err}");
+                    std::process::exit(21);
+                }
+                Ok(n) if n > 0 => std::process::exit(20),
+                Ok(_) if still_running => std::process::exit(22),
+                Ok(_) if reg_err => std::process::exit(23),
+                Ok(_) => std::process::exit(0),
+            }
         }
         _ => {}
     }

@@ -126,9 +126,25 @@ mod live {
     /// `RF_ZIP857=<zip without UTF-8 flag, CP857 names>`: listing must show the Turkish names.
     #[test]
     fn lists_cp857_zip() {
-        let Ok(p) = std::env::var("RF_ZIP857") else { return };
+        let Ok(p) = std::env::var("RF_ZIP857") else {
+            eprintln!("[SKIPPED_ENV_FIXTURE: RF_ZIP857 not set]");
+            return;
+        };
         let names: Vec<String> = crate::list(std::path::Path::new(&p)).unwrap().into_iter().map(|e| e.path).collect();
         eprintln!("{names:?}");
         assert!(names.iter().any(|n| n == "Şirket raporu.txt"), "{names:?}");
+    }
+
+    #[test]
+    fn a03_decodes_self_contained_cp857_zip_name_without_env() {
+        // "Şirket raporu.txt" in OEM code page 857 (no UTF-8 flag bit 11).
+        let raw_name: Vec<u8> = vec![
+            0x9E, b'i', b'r', b'k', b'e', b't', b' ', b'r', b'a', b'p', b'o', b'r', b'u', b'.', b't', b'x', b't',
+        ];
+        assert_eq!(super::decode_codepage(&raw_name, 857).as_deref(), Some("Şirket raporu.txt"));
+        if super::legacy_oem_codepage() == 857 {
+            let decoded = super::entry_name(&raw_name, std::borrow::Cow::Borrowed("?"));
+            assert_eq!(decoded, "Şirket raporu.txt");
+        }
     }
 }

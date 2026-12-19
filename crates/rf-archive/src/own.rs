@@ -116,6 +116,7 @@ struct OpenFile {
     wanted: PathBuf,
     /// Explicit overwrite (`crate::Taken::Replace`).
     over: bool,
+    expected_id: Option<(u32, u32, u32)>,
     mtime: Option<std::time::SystemTime>,
     written: u64,
 }
@@ -238,6 +239,14 @@ impl rarchive::Sink for DiskSink<'_> {
             std::fs::create_dir_all(parent)
                 .map_err(|x| self.fail(anyhow::Error::new(x).context(crate::tr::tr("Klasör oluşturulamadı: {path}").replace("{path}", &parent.display().to_string()))))?;
         }
+        let expected_id = if over {
+            match crate::capture_regular_file_id(&wanted) {
+                Ok(id) => id,
+                Err(x) => return Err(self.fail(x)),
+            }
+        } else {
+            None
+        };
         // Always stage into an exclusive sibling `.rfpart` file first and atomically commit on `end`.
         let (file, part) = match crate::create_staging_rfpart(&wanted) {
             Ok(fp) => fp,
@@ -246,7 +255,7 @@ impl rarchive::Sink for DiskSink<'_> {
             }
         };
         *self.sh.current.lock().unwrap() = name;
-        self.open = Some(OpenFile { w: BufWriter::with_capacity(1 << 20, file), part, wanted, over, mtime: mtime(e), written: 0 });
+        self.open = Some(OpenFile { w: BufWriter::with_capacity(1 << 20, file), part, wanted, over, expected_id, mtime: mtime(e), written: 0 });
         Ok(true)
     }
 
@@ -292,7 +301,7 @@ impl rarchive::Sink for DiskSink<'_> {
             return Err(self.fail(anyhow::Error::new(x).context(crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))));
         }
         drop(file);
-        let renamed = match crate::commit_staged_rfpart(&part, &o.wanted, o.over, self.sh.zone.as_deref()) {
+        let renamed = match crate::commit_staged_rfpart_checked(&part, &o.wanted, o.over, o.expected_id, self.sh.zone.as_deref()) {
             Ok(r) => r,
             Err(x) => return Err(self.fail(x)),
         };

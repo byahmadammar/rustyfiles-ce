@@ -729,6 +729,69 @@ pub fn exists(url: &str) -> std::io::Result<bool> {
     })
 }
 
+/// Checks whether a remote directory specifically exists at `url`.
+pub fn dir_exists(url: &str) -> std::io::Result<bool> {
+    on_server(url, async |sftp, path| {
+        match sftp.symlink_metadata(path.as_str()).await {
+            Ok(meta) => Ok(meta.is_dir()),
+            Err(russh_sftp::client::error::Error::Status(s))
+                if s.status_code == russh_sftp::protocol::StatusCode::NoSuchFile =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(sftp_error("SFTP stat", &path, e)),
+        }
+    })
+}
+
+/// Uploads an already-open local file handle directly to `remote_file_url` while streaming its
+/// SHA-256 digest and verifying `handle` identity/size/mtime did not change during reading.
+pub fn upload_file_handle_hashed(
+    file: &mut std::fs::File,
+    remote_file_url: &str,
+) -> std::io::Result<([u8; 32], u64)> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    use tokio::io::AsyncWriteExt;
+
+    let pre = crate::remote::local_handle_stamp(file)?;
+    let f_ro: &std::fs::File = file;
+    on_server(remote_file_url, async |sftp, path| {
+        use std::io::Seek;
+        let mut reader = f_ro;
+        let _ = reader.seek(std::io::SeekFrom::Start(0));
+        let mut to = sftp
+            .create(path.as_str())
+            .await
+            .map_err(|e| sftp_error("SFTP upload", &path, e))?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 256 * 1024];
+        let mut total = 0u64;
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            total = total.saturating_add(n as u64);
+            to.write_all(&buf[..n])
+                .await
+                .map_err(|e| sftp_error("SFTP upload", &path, e))?;
+        }
+        to.shutdown()
+            .await
+            .map_err(|e| sftp_error("SFTP upload", &path, e))?;
+        let post = crate::remote::local_handle_stamp(f_ro)?;
+        if post != pre || total != pre.byte_len {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "local source file changed during SFTP upload",
+            ));
+        }
+        Ok((hasher.finalize().into(), total))
+    })
+}
+
 /// Streams a remote SFTP file back to compute its SHA-256 digest (only when its size is at most
 /// `max_bytes`). Returns `Ok(None)` when size exceeds `max_bytes`.
 pub fn remote_file_sha256(url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>> {

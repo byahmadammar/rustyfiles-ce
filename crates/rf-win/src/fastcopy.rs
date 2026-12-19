@@ -5405,45 +5405,85 @@ pub fn journal_dir() -> Option<PathBuf> {
     JOURNAL_DIR.get().cloned()
 }
 
-/// Counts unresolved recovery journal files (`.jrn` and `.rnj`) in `dir`.
-pub fn unresolved_recovery_count(dir: &Path) -> usize {
-    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
-    rd.flatten()
-        .filter(|e| {
-            matches!(
-                e.path().extension().and_then(|x| x.to_str()),
-                Some("jrn") | Some("rnj")
-            )
-        })
-        .count()
+/// Counts unresolved recovery journal files (`.jrn` and `.rnj`) in `dir`, **failing closed** on any
+/// directory metadata, reparse-point, or `read_dir` / entry enumeration error (Codex A19).
+pub fn unresolved_recovery_count_strict(dir: &Path) -> Result<usize, String> {
+    let meta = match std::fs::symlink_metadata(dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(format!("cannot stat recovery dir '{}': {e}", dir.display())),
+    };
+    if is_reparse(&meta) {
+        return Err(format!("recovery dir '{}' is a reparse point / symlink", dir.display()));
+    }
+    if !meta.is_dir() {
+        return Err(format!("recovery path '{}' is not a directory", dir.display()));
+    }
+    let rd = std::fs::read_dir(dir)
+        .map_err(|e| format!("cannot read recovery dir '{}': {e}", dir.display()))?;
+    let mut count = 0usize;
+    for entry in rd {
+        let e = entry.map_err(|e| format!("failed enumerating recovery dir '{}': {e}", dir.display()))?;
+        let p = e.path();
+        if matches!(p.extension().and_then(|x| x.to_str()), Some("jrn") | Some("rnj")) {
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
-/// Returns total unresolved recovery records across primary `Recovery\` and legacy CE dirs.
-pub fn total_unresolved_recovery_count() -> usize {
+/// Counts unresolved recovery journal files (`.jrn` and `.rnj`) in `dir` (best-effort UI wrapper).
+pub fn unresolved_recovery_count(dir: &Path) -> usize {
+    unresolved_recovery_count_strict(dir).unwrap_or(1)
+}
+
+/// Fail-closed count of unresolved recovery records across primary `Recovery\` and legacy CE dirs.
+/// Returns `Err` on any metadata, reparse-point, or enumeration error so uninstallers never wipe
+/// `Recovery\` when inspection failed (Codex A19).
+pub fn total_unresolved_recovery_count_strict() -> Result<usize, String> {
     let mut seen = HashSet::new();
     let mut count = 0usize;
-    let mut check_dir = |dir: &Path| {
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if matches!(p.extension().and_then(|x| x.to_str()), Some("jrn") | Some("rnj")) {
-                    let key = p.canonicalize().unwrap_or(p);
-                    if seen.insert(key) {
-                        count += 1;
-                    }
+    let mut check_dir = |dir: &Path| -> Result<(), String> {
+        let meta = match std::fs::symlink_metadata(dir) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("cannot stat recovery dir '{}': {e}", dir.display())),
+        };
+        if is_reparse(&meta) {
+            return Err(format!("recovery dir '{}' is a reparse point / symlink", dir.display()));
+        }
+        if !meta.is_dir() {
+            return Err(format!("recovery path '{}' is not a directory", dir.display()));
+        }
+        let rd = std::fs::read_dir(dir)
+            .map_err(|e| format!("cannot read recovery dir '{}': {e}", dir.display()))?;
+        for entry in rd {
+            let e = entry.map_err(|e| format!("failed enumerating recovery dir '{}': {e}", dir.display()))?;
+            let p = e.path();
+            if matches!(p.extension().and_then(|x| x.to_str()), Some("jrn") | Some("rnj")) {
+                let key = p.canonicalize().unwrap_or(p);
+                if seen.insert(key) {
+                    count += 1;
                 }
             }
         }
+        Ok(())
     };
     if let Some(dir) = JOURNAL_DIR.get() {
-        check_dir(dir);
+        check_dir(dir)?;
     }
     if let Some(legacy) = LEGACY_JOURNAL_DIRS.get() {
         for dir in legacy {
-            check_dir(dir);
+            check_dir(dir)?;
         }
     }
-    count
+    Ok(count)
+}
+
+/// Returns total unresolved recovery records across primary `Recovery\` and legacy CE dirs.
+/// Fails closed (returns >= 1) on inspection errors.
+pub fn total_unresolved_recovery_count() -> usize {
+    total_unresolved_recovery_count_strict().unwrap_or(1)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5627,8 +5667,9 @@ fn probe_path(p: &Path, need_read_data: bool) -> ProbeState {
 }
 
 struct Jr {
-    w: Mutex<(crate::journal::Writer, Instant)>,
+    w: Arc<Mutex<(crate::journal::Writer, Instant)>>,
     path: PathBuf,
+    _sync_guard: crate::shutdown_guard::ActiveSyncGuard,
 }
 
 impl Jr {
@@ -5676,6 +5717,8 @@ impl Jr {
         orig_attrs: u32,
         commit_id: NodeIdentity,
     ) -> std::io::Result<()> {
+        // Pause before entering a critical replace-aside commit step while WM_QUERYENDSESSION flushes (Codex A17).
+        crate::shutdown_guard::wait_if_flushing();
         let mut g = self.w.lock().unwrap();
         let approved_str = encode_opt_node_id(Some(approved_target_id));
         let commit_str = encode_opt_node_id(Some(commit_id));
@@ -5745,7 +5788,8 @@ impl Jr {
 
     /// The job ended cleanly: nothing left to resume.
     fn close(self) {
-        let Jr { w, path } = self;
+        let Jr { w, path, _sync_guard } = self;
+        drop(_sync_guard);
         drop(w);
         let _ = std::fs::remove_file(&path);
     }
@@ -5834,7 +5878,16 @@ fn journal_start_checked(
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
-    Ok(Some(Jr { w: Mutex::new((w, Instant::now())), path }))
+    let shared_w = Arc::new(Mutex::new((w, Instant::now())));
+    let weak_w = Arc::downgrade(&shared_w);
+    let _sync_guard = crate::shutdown_guard::register_sync_hook(move || {
+        if let Some(arc) = weak_w.upgrade()
+            && let Ok(mut g) = arc.try_lock()
+        {
+            let _ = g.0.sync();
+        }
+    });
+    Ok(Some(Jr { w: shared_w, path, _sync_guard }))
 }
 
 #[cfg(test)]
@@ -5861,6 +5914,9 @@ pub struct Interrupted {
     /// Jobs in the plan, and how many were recorded as finished.
     pub files: usize,
     pub done: usize,
+    /// True when the journal could not be read cleanly, was truncated, or had a corrupt CRC tail.
+    /// Such journals are preserved on disk and never auto-deleted during discovery (Codex A05).
+    pub corrupt_or_incomplete: bool,
 }
 
 struct Loaded {
@@ -5869,12 +5925,15 @@ struct Loaded {
     records: Vec<Vec<String>>,
 }
 
-fn load(path: &Path) -> Option<Loaded> {
-    let records = crate::journal::read(path).ok()?;
-    let head = records.first().filter(|r| r.len() >= 5 && r[0] == "B")?;
-    if !records.iter().any(|r| r[0] == "P") {
-        return None;
-    }
+fn load_checked(path: &Path) -> Result<Loaded, String> {
+    let report = crate::journal::read_checked(path)
+        .map_err(|e| format!("failed reading journal '{}': {e}", path.display()))?;
+    let records = report.records;
+    let head = records
+        .first()
+        .filter(|r| r.len() >= 5 && r[0] == "B")
+        .ok_or_else(|| format!("journal '{}' missing valid header record", path.display()))?;
+    let has_plan = records.iter().any(|r| r[0] == "P");
     let kind = if head[1] == "m" { Transfer::Move } else { Transfer::Copy };
     let verify = match head[3].as_str() {
         "1" => Verify::Quick,
@@ -5883,16 +5942,67 @@ fn load(path: &Path) -> Option<Loaded> {
     };
     let files = records.iter().filter(|r| r[0] == "J").count();
     let done = records.iter().filter(|r| r[0] == "F").filter_map(|r| r.get(1)?.parse::<usize>().ok()).collect::<HashSet<_>>().len();
-    Some(Loaded {
+    Ok(Loaded {
         rename: head[2] == "1",
-        info: Interrupted { journal: path.to_path_buf(), kind, verify, sources: head[5..].iter().map(PathBuf::from).collect(), dest: PathBuf::from(&head[4]), files, done },
+        info: Interrupted {
+            journal: path.to_path_buf(),
+            kind,
+            verify,
+            sources: head[5..].iter().map(PathBuf::from).collect(),
+            dest: PathBuf::from(&head[4]),
+            files,
+            done,
+            corrupt_or_incomplete: report.has_corrupt_tail || !has_plan,
+        },
         records,
     })
 }
 
-/// Jobs left unfinished by an earlier run. Journals that never got past planning (nothing was
-/// copied) are removed; journals still open (a running job, maybe in another window's process)
-/// are left alone. Scans both the primary durable `Recovery\` dir and legacy CE journal dirs.
+fn load(path: &Path) -> Option<Loaded> {
+    let loaded = load_checked(path).ok()?;
+    (!loaded.info.corrupt_or_incomplete).then_some(loaded)
+}
+
+/// Jobs left unfinished by an earlier run. **Non-destructive (Codex A05):** corrupt, truncated, or
+/// unreadable `.jrn` files are NEVER deleted during discovery; they are preserved and surfaced with
+/// `corrupt_or_incomplete = true`.
+pub fn interrupted_in(dirs: &[PathBuf]) -> Vec<Interrupted> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.extension().and_then(|x| x.to_str()) != Some("jrn") || crate::journal::in_use(&path) {
+                continue;
+            }
+            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if !seen.insert(key) {
+                continue;
+            }
+            match load_checked(&path) {
+                Ok(l) => out.push(l.info),
+                Err(_) => {
+                    // Fail-closed: preserve corrupt/unreadable journal on disk so recovery state is never lost.
+                    out.push(Interrupted {
+                        journal: path,
+                        kind: Transfer::Copy,
+                        verify: Verify::Off,
+                        sources: Vec::new(),
+                        dest: PathBuf::new(),
+                        files: 0,
+                        done: 0,
+                        corrupt_or_incomplete: true,
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.journal.cmp(&b.journal));
+    out
+}
+
+/// Scans both the primary durable `Recovery\` dir and legacy CE journal dirs without deleting any file.
 pub fn interrupted() -> Vec<Interrupted> {
     let mut dirs = Vec::new();
     if let Some(dir) = JOURNAL_DIR.get() {
@@ -5908,29 +6018,7 @@ pub fn interrupted() -> Vec<Interrupted> {
     if dirs.is_empty() {
         return Vec::new();
     }
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            let path = e.path();
-            if path.extension().and_then(|x| x.to_str()) != Some("jrn") || crate::journal::in_use(&path) {
-                continue;
-            }
-            let key = path.canonicalize().unwrap_or_else(|_| path.clone());
-            if !seen.insert(key) {
-                continue;
-            }
-            match load(&path) {
-                Some(l) => out.push(l.info),
-                None => {
-                    let _ = std::fs::remove_file(&path);
-                }
-            }
-        }
-    }
-    out.sort_by(|a, b| a.journal.cmp(&b.journal));
-    out
+    interrupted_in(&dirs)
 }
 
 /// Outcome of [`discard_safely`] when rolling back and cleaning up an interrupted journal.
@@ -5938,8 +6026,13 @@ pub fn interrupted() -> Vec<Interrupted> {
 pub struct DiscardOutcome {
     pub already_gone: bool,
     pub rolled_back: usize,
+    pub committed_via_rc: usize,
     pub cleaned_partials: usize,
     pub pruned_stage_dirs: usize,
+    /// True when the journal had a truncated line or invalid CRC32 tail; `.jrn` is kept.
+    pub has_corrupt_tail: bool,
+    /// Uncommitted `"RA"` replace-aside files that vanished without `"RC"` or restored `dst`.
+    pub missing_uncommitted_aside: Vec<PathBuf>,
     /// Pairs `(original_dst, preserved_copy)` where destination changed since interruption so both
     /// versions were kept untouched instead of overwriting.
     pub preserved_conflicts: Vec<(PathBuf, PathBuf)>,
@@ -5971,15 +6064,109 @@ fn is_rfstage_dir(p: &Path) -> bool {
         .is_some_and(|s| s.starts_with(".rfstage-"))
 }
 
-/// Safely discard an interrupted job:
+/// Single-handle TOCTOU-free `.rfpart` verification & deletion (Codex A06).
+/// Opens the parent folder first to reject reparse-point parents, opens `cand` ONCE with
+/// `DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES` + `FILE_FLAG_OPEN_REPARSE_POINT`,
+/// verifies `NodeIdentity` and non-reparse status on THAT handle, and marks delete via
+/// `SetFileInformationByHandle` on THAT same handle.
+fn cleanup_partial_single_handle(cand: &Path, expected_inode: (u32, u32, u32)) -> Result<bool, String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    const DELETE_RAW: u32 = 0x0001_0000;
+    const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+    const FILE_WRITE_ATTRIBUTES_RAW: u32 = 0x0100;
+    const FILE_FLAG_BACKUP_SEMANTICS_RAW: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+
+    let Some(parent) = cand.parent() else {
+        return Err(format!("rfpart '{}' has no parent directory", cand.display()));
+    };
+    let parent_handle = match std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES_RAW)
+        .share_mode(1 | 2 | 4)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+        .open(parent)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => {
+            return Err(format!(
+                "cannot open parent dir '{}' for rfpart '{}': {e}",
+                parent.display(),
+                cand.display()
+            ));
+        }
+    };
+    let mut pinfo = BY_HANDLE_FILE_INFORMATION::default();
+    if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(parent_handle.as_raw_handle()), &mut pinfo) } {
+        return Err(format!("cannot verify parent dir '{}': {e}", parent.display()));
+    }
+    if (pinfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0) == 0
+        || (pinfo.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0) != 0
+    {
+        return Err(format!(
+            "parent dir '{}' is not a real non-reparse directory",
+            parent.display()
+        ));
+    }
+
+    let h = match std::fs::OpenOptions::new()
+        .access_mode(DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
+        .share_mode(1)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+        .open(cand)
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => {
+            return Err(format!(
+                "cannot open rfpart '{}' for single-handle cleanup: {e}",
+                cand.display()
+            ));
+        }
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if let Err(e) = unsafe { GetFileInformationByHandle(HANDLE(h.as_raw_handle()), &mut info) } {
+        return Err(format!(
+            "cannot query identity of rfpart '{}': {e}",
+            cand.display()
+        ));
+    }
+    if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0)) != 0 {
+        return Err(format!(
+            "rfpart '{}' is unexpectedly a directory or reparse point; preserved",
+            cand.display()
+        ));
+    }
+    let actual = (info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow);
+    if actual != expected_inode {
+        return Err(format!(
+            "rfpart '{}' inode mismatch (expected {:?}, found {:?}); substituted file preserved",
+            cand.display(),
+            expected_inode,
+            actual
+        ));
+    }
+    dispose_handle_checked(&h, info.dwFileAttributes)
+        .map_err(|e| format!("failed deleting verified rfpart '{}': {e}", cand.display()))?;
+    drop(parent_handle);
+    Ok(true)
+}
+
+/// Safely discard an interrupted job (fail-closed per Codex A05 & single-handle TOCTOU-free per A06):
 /// - Idempotent: returns `already_gone = true` if the journal no longer exists.
-/// - Rolls back every unresolved `"RA"` replace-aside original to its original `dst` if `dst` is free.
-/// - If `dst` changed since interruption (or is occupied), preserves BOTH versions safely by keeping
-///   the original aside file (or moving it to a `.rf-recovered-N` sibling) and reporting it in
-///   `preserved_conflicts`.
-/// - Deletes owned `.rfpart` partials recorded in `"T"` / `"TR"` only when inode still matches.
-/// - Prunes now-empty `.rfstage-*` staging directories non-recursively.
-/// - Deletes the `.jrn` file only if no unrecoverable error occurred.
+/// - Detects corrupt/truncated CRC tails and records `has_corrupt_tail = true`.
+/// - Distinguishes `CommittedViaRc`, `RestoredToTarget`, `ConflictNeedsUser`, and `MissingUncommittedAside`.
+/// - When `dst` changed or is occupied, keeps the aside file intact in place (never renaming into a new
+///   random sibling file) so repeated calls are byte-for-byte idempotent.
+/// - Deletes owned `.rfpart` partials via single-handle inode verification and `SetFileInformationByHandle`.
+/// - Deletes `.jrn` and prunes `.rfstage-*` ONLY when `errors.is_empty() && preserved_conflicts.is_empty()
+///   && !has_corrupt_tail && missing_uncommitted_aside.is_empty()`.
 pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
@@ -5995,17 +6182,23 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
 
     let mut out = DiscardOutcome::default();
-    if std::fs::symlink_metadata(journal).is_err() {
-        out.already_gone = true;
+    if let Err(e) = std::fs::symlink_metadata(journal) {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            out.already_gone = true;
+        } else {
+            out.errors.push(format!("cannot stat journal '{}': {e}", journal.display()));
+        }
         return out;
     }
-    let records = match crate::journal::read(journal) {
+    let report = match crate::journal::read_checked(journal) {
         Ok(r) => r,
         Err(e) => {
             out.errors.push(format!("failed reading journal '{}': {e}", journal.display()));
             return out;
         }
     };
+    out.has_corrupt_tail = report.has_corrupt_tail;
+    let records = report.records;
 
     let mut pending_ra: HashMap<usize, (PathBuf, PathBuf, NodeIdentity, u32)> = HashMap::new();
     let mut recorded_partials: HashMap<usize, (Vec<PathBuf>, (u32, u32, u32))> = HashMap::new();
@@ -6014,8 +6207,6 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     for r in &records {
         match (r.first().map(String::as_str), r.len()) {
             (Some("RA"), 7) => {
-                // `r[6]` (`commit_id`) is `"-"` (`None`) when interrupted after moving the original
-                // aside and before publishing the replacement — rollback does not require it.
                 let _ = decode_opt_node_id(&r[6]);
                 if let (Ok(ix), Some(approved_target_id), Ok(orig_attrs)) = (
                     r[1].parse::<usize>(),
@@ -6028,11 +6219,17 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
                         stage_dirs.insert(p.to_path_buf());
                     }
                     pending_ra.insert(ix, (dst, aside_path, approved_target_id, orig_attrs));
+                } else {
+                    out.errors.push(format!("malformed RA record in journal '{}'", journal.display()));
                 }
             }
             (Some("RC"), 2) => {
                 if let Ok(ix) = r[1].parse::<usize>() {
-                    pending_ra.remove(&ix);
+                    if pending_ra.remove(&ix).is_some() {
+                        out.committed_via_rc += 1;
+                    }
+                } else {
+                    out.errors.push(format!("malformed RC record in journal '{}'", journal.display()));
                 }
             }
             (Some("T"), 4) => {
@@ -6070,8 +6267,10 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
         }
     }
 
-    // 1. Roll back unresolved "RA" replace-aside originals (never overwrite changed destination).
-    for (_ix, (dst, aside_path, approved_target_id, orig_attrs)) in pending_ra {
+    // 1. Roll back unresolved "RA" replace-aside originals (fail-closed; never overwrite changed destination).
+    let mut ra_entries: Vec<_> = pending_ra.into_iter().collect();
+    ra_entries.sort_by_key(|(ix, _)| *ix);
+    for (_ix, (dst, aside_path, approved_target_id, orig_attrs)) in ra_entries {
         let aside_open = std::fs::OpenOptions::new()
             .access_mode(
                 FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
@@ -6081,7 +6280,15 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
             .open(&aside_path);
 
         let aside_handle = match aside_open {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Verify whether an earlier partial discard already restored the original inode to `dst`.
+                if capture_node_identity(&dst) == Some(approved_target_id) {
+                    out.rolled_back += 1;
+                } else {
+                    out.missing_uncommitted_aside.push(aside_path);
+                }
+                continue;
+            }
             Err(e) => {
                 out.errors.push(format!(
                     "could not open replace-aside original '{}' for rollback: {e}",
@@ -6140,63 +6347,40 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
                 }
             }
             _ => {
-                // Destination exists (either commit_id or changed/unrelated occupant).
-                // Preserve BOTH versions safely; never overwrite `dst`.
-                let _ = clear_readonly_on_handle_checked(&aside_handle, cur_attrs);
-                let sibling = free_sibling_recovery_path(&dst);
-                match rename_handle_no_replace(&aside_handle, &sibling) {
-                    Ok(()) => {
-                        let _ = set_file_attributes_on_handle_checked(&aside_handle, orig_attrs);
-                        out.preserved_conflicts.push((dst, sibling));
-                    }
-                    Err(_) => {
-                        let _ = set_file_attributes_on_handle_checked(&aside_handle, orig_attrs);
-                        out.preserved_conflicts.push((dst, aside_path));
-                    }
-                }
+                // Destination exists (changed/occupied since interruption).
+                // Keep BOTH versions untouched in place so repeated discard_safely calls are idempotent.
+                out.preserved_conflicts.push((dst, aside_path));
             }
         }
     }
 
-    // 2. Clean up owned `.rfpart` partials ONLY if inode matches what this journal created.
-    for (_ix, (cands, expected_inode)) in recorded_partials {
+    // 2. Clean up owned `.rfpart` partials via single-handle TOCTOU-free identity verification.
+    let mut partial_entries: Vec<_> = recorded_partials.into_iter().collect();
+    partial_entries.sort_by_key(|(ix, _)| *ix);
+    for (_ix, (cands, expected_inode)) in partial_entries {
         for cand in cands {
-            if let Ok(actual) = plain_file_inode(&cand)
-                && actual == expected_inode
-            {
-                if let Ok(h) = std::fs::OpenOptions::new()
-                    .access_mode(DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
-                    .share_mode(1)
-                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
-                    .open(&cand)
-                {
-                    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-                    let attrs = if unsafe {
-                        GetFileInformationByHandle(HANDLE(h.as_raw_handle()), &mut info)
-                    }
-                    .is_ok()
-                    {
-                        info.dwFileAttributes
-                    } else {
-                        0
-                    };
-                    if dispose_handle_checked(&h, attrs).is_ok() {
-                        out.cleaned_partials += 1;
-                    }
-                }
+            match cleanup_partial_single_handle(&cand, expected_inode) {
+                Ok(true) => out.cleaned_partials += 1,
+                Ok(false) => {}
+                Err(e) => out.errors.push(e),
             }
         }
     }
 
-    // 3. Remove empty `.rfstage-*` staging directories non-recursively.
-    for dir in stage_dirs {
-        if std::fs::remove_dir(&dir).is_ok() {
-            out.pruned_stage_dirs += 1;
-        }
-    }
+    let clean_to_finalize = out.errors.is_empty()
+        && out.preserved_conflicts.is_empty()
+        && !out.has_corrupt_tail
+        && out.missing_uncommitted_aside.is_empty();
 
-    // 4. Only remove `.jrn` when rollback/cleanup had zero unrecoverable errors.
-    if out.errors.is_empty() {
+    if clean_to_finalize {
+        // 3. Remove empty `.rfstage-*` staging directories non-recursively.
+        for dir in stage_dirs {
+            if std::fs::remove_dir(&dir).is_ok() {
+                out.pruned_stage_dirs += 1;
+            }
+        }
+
+        // 4. Remove `.jrn` ONLY when every recovery invariant succeeded cleanly.
         match std::fs::remove_file(journal) {
             Ok(()) => out.journal_removed = true,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -7500,7 +7684,16 @@ fn resume_inner(
     }
     // a clean journal (no torn tail) to go on recording into
     let w = crate::journal::rewrite(journal, &clean_records)?;
-    let jr = Jr { w: Mutex::new((w, Instant::now())), path: journal.to_path_buf() };
+    let shared_w = Arc::new(Mutex::new((w, Instant::now())));
+    let weak_w = Arc::downgrade(&shared_w);
+    let _sync_guard = crate::shutdown_guard::register_sync_hook(move || {
+        if let Some(arc) = weak_w.upgrade()
+            && let Ok(mut g) = arc.try_lock()
+        {
+            let _ = g.0.sync();
+        }
+    });
+    let jr = Jr { w: shared_w, path: journal.to_path_buf(), _sync_guard };
     tracker.set_verify(l.info.verify);
     let threads = if l.rename { 4 } else { threads_for(&l.info.sources, &l.info.dest) };
     let kind = if l.rename { Transfer::Move } else { l.info.kind };
@@ -12815,7 +13008,8 @@ mod tests {
         let o1_again = discard_safely(&jrn1);
         assert!(o1_again.already_gone);
 
-        // Case 2: `dst` occupied/changed since interruption -> BOTH versions preserved safely!
+        // Case 2: `dst` occupied/changed since interruption -> BOTH versions preserved in place,
+        // journal & staging dir KEPT, and 2x repeated `discard_safely` calls are byte-for-byte idempotent.
         let stage_dir2 = dst_dir.join(".rfstage-test-2");
         std::fs::create_dir_all(&stage_dir2).unwrap();
         let dst2 = dst_dir.join("both.txt");
@@ -12833,11 +13027,145 @@ mod tests {
         }
         let o2 = discard_safely(&jrn2);
         assert!(o2.errors.is_empty());
-        assert!(o2.journal_removed);
+        assert!(!o2.journal_removed, "conflict must retain journal (A05)");
+        assert!(jrn2.is_file());
+        assert!(stage_dir2.is_dir());
         assert_eq!(o2.preserved_conflicts.len(), 1);
         let (_, kept_path) = &o2.preserved_conflicts[0];
+        assert_eq!(kept_path, &aside2);
         assert_eq!(std::fs::read(&dst2).unwrap(), b"NEW-USER-EDIT");
-        assert_eq!(std::fs::read(kept_path).unwrap(), b"ORIGINAL-2");
+        assert_eq!(std::fs::read(&aside2).unwrap(), b"ORIGINAL-2");
+        let o2_repeat = discard_safely(&jrn2);
+        assert_eq!(o2_repeat, o2, "repeated discard_safely must be byte-for-byte idempotent");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a05_a06_a19_fail_closed_journal_crc_ra_rc_rfpart_swap_and_strict_count() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = base("a05-a06-a19");
+        let dst_dir = base.join("dst");
+        let jrn_dir = base.join("Recovery");
+        std::fs::create_dir_all(&dst_dir).unwrap();
+        std::fs::create_dir_all(&jrn_dir).unwrap();
+
+        // 1. RA followed by RC -> committed_via_rc == 1, journal removed cleanly.
+        let stage_rc = dst_dir.join(".rfstage-rc");
+        std::fs::create_dir_all(&stage_rc).unwrap();
+        let aside_rc = stage_rc.join("ok.aside");
+        std::fs::write(&aside_rc, b"OLD").unwrap();
+        let aside_rc_id = capture_node_identity(&aside_rc).unwrap();
+        let jrn_rc = jrn_dir.join("ra_then_rc.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn_rc).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["RA", "0", &ps(&dst_dir.join("ok.txt")), &ps(&aside_rc), &encode_opt_node_id(Some(aside_rc_id)), "32", "-"]).unwrap();
+            w.record(&["RC", "0"]).unwrap();
+            w.sync().unwrap();
+        }
+        let orc = discard_safely(&jrn_rc);
+        assert_eq!(orc.committed_via_rc, 1);
+        assert!(orc.journal_removed);
+
+        // 2. RA recorded AFTER RC -> treated as unresolved and rolled back!
+        let stage_after = dst_dir.join(".rfstage-after");
+        std::fs::create_dir_all(&stage_after).unwrap();
+        let dst_after = dst_dir.join("after.txt");
+        let aside_after = stage_after.join("after.aside");
+        std::fs::write(&aside_after, b"AFTER-RC").unwrap();
+        let aside_after_id = capture_node_identity(&aside_after).unwrap();
+        let jrn_after = jrn_dir.join("rc_then_ra.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn_after).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["RC", "0"]).unwrap();
+            w.record(&["RA", "0", &ps(&dst_after), &ps(&aside_after), &encode_opt_node_id(Some(aside_after_id)), "32", "-"]).unwrap();
+            w.sync().unwrap();
+        }
+        let oafter = discard_safely(&jrn_after);
+        assert_eq!(oafter.rolled_back, 1);
+        assert!(oafter.journal_removed);
+        assert_eq!(std::fs::read(&dst_after).unwrap(), b"AFTER-RC");
+
+        // 3. Corrupt/truncated CRC tail -> journal MUST be kept and interrupted() must NOT delete it!
+        let jrn_crc = jrn_dir.join("corrupt_tail.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn_crc).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.sync().unwrap();
+        }
+        use std::io::Write;
+        std::fs::OpenOptions::new().append(true).open(&jrn_crc).unwrap().write_all(b"deadbeef\tRA\t0\tpartial").unwrap();
+        let found = interrupted_in(std::slice::from_ref(&jrn_dir));
+        assert!(found.iter().any(|j| j.journal == jrn_crc && j.corrupt_or_incomplete));
+        assert!(jrn_crc.is_file(), "interrupted() must NEVER delete corrupt journal");
+        let ocrc = discard_safely(&jrn_crc);
+        assert!(ocrc.has_corrupt_tail);
+        assert!(!ocrc.journal_removed);
+        assert!(jrn_crc.is_file());
+
+        // 4. Missing uncommitted RA aside -> missing_uncommitted_aside recorded and journal retained.
+        let jrn_miss = jrn_dir.join("missing_aside.jrn");
+        let missing_aside = dst_dir.join(".rfstage-gone").join("ghost.aside");
+        {
+            let mut w = crate::journal::Writer::create(&jrn_miss).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["RA", "0", &ps(&dst_dir.join("ghost.txt")), &ps(&missing_aside), &encode_opt_node_id(Some(aside_after_id)), "32", "-"]).unwrap();
+            w.sync().unwrap();
+        }
+        let omiss = discard_safely(&jrn_miss);
+        assert_eq!(omiss.missing_uncommitted_aside.len(), 1);
+        assert!(!omiss.journal_removed);
+        assert!(jrn_miss.is_file());
+
+        // 5. A06: Swapped `.rfpart` inode -> substitute file untouched & journal retained!
+        let stage_swap = dst_dir.join(".rfstage-swap");
+        std::fs::create_dir_all(&stage_swap).unwrap();
+        let part_orig = stage_swap.join("victim.rfpart");
+        std::fs::write(&part_orig, b"ORIG-PART").unwrap();
+        let orig_inode = plain_file_inode(&part_orig).unwrap();
+        std::fs::remove_file(&part_orig).unwrap();
+        std::fs::write(&part_orig, b"SUBSTITUTE-USER-FILE").unwrap();
+        let jrn_swap = jrn_dir.join("swap_rfpart.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn_swap).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["T", "0", &ps(&part_orig), &format!("{}:{}:{}", orig_inode.0, orig_inode.1, orig_inode.2)]).unwrap();
+            w.sync().unwrap();
+        }
+        let oswap = discard_safely(&jrn_swap);
+        assert!(!oswap.errors.is_empty());
+        assert!(!oswap.journal_removed);
+        assert_eq!(std::fs::read(&part_orig).unwrap(), b"SUBSTITUTE-USER-FILE");
+
+        // 6. A06: Delete-denied `.rfpart` (held open without FILE_SHARE_DELETE) -> journal retained!
+        let part_lock = stage_swap.join("locked.rfpart");
+        std::fs::write(&part_lock, b"LOCKED-PART").unwrap();
+        let lock_inode = plain_file_inode(&part_lock).unwrap();
+        let _holder = std::fs::OpenOptions::new().read(true).share_mode(1).open(&part_lock).unwrap();
+        let jrn_lock = jrn_dir.join("lock_rfpart.jrn");
+        {
+            let mut w = crate::journal::Writer::create(&jrn_lock).unwrap();
+            w.record(&["B", "c", "0", "0", &ps(&dst_dir), &ps(&base.join("src"))]).unwrap();
+            w.record(&["P"]).unwrap();
+            w.record(&["T", "0", &ps(&part_lock), &format!("{}:{}:{}", lock_inode.0, lock_inode.1, lock_inode.2)]).unwrap();
+            w.sync().unwrap();
+        }
+        let olock = discard_safely(&jrn_lock);
+        assert!(!olock.errors.is_empty());
+        assert!(!olock.journal_removed);
+        assert!(part_lock.is_file());
+        drop(_holder);
+
+        // 7. A19: Strict unresolved recovery count detects corrupt `.jrn` and fails closed on file-as-dir.
+        assert!(unresolved_recovery_count_strict(&jrn_dir).unwrap() >= 4);
+        assert!(unresolved_recovery_count_strict(&part_orig).is_err());
 
         let _ = std::fs::remove_dir_all(&base);
     }

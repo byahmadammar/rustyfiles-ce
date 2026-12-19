@@ -154,6 +154,88 @@ pub fn exists(url: &str) -> std::io::Result<bool> {
     Ok(entries.iter().any(|e| e.name.as_ref() == name))
 }
 
+/// Checks whether a remote directory specifically exists at `url`.
+pub fn dir_exists(url: &str) -> std::io::Result<bool> {
+    let u = parsed(url)?;
+    if u.path == "/" {
+        return Ok(true);
+    }
+    let (parent, name) = match u.path.rsplit_once('/') {
+        Some(("", n)) => ("/", n),
+        Some((p, n)) => (p, n),
+        None => ("/", u.path.as_str()),
+    };
+    let (_s, conn) = connect(&u)?;
+    let entries = list_on(&conn, parent)?;
+    Ok(entries.iter().any(|e| e.name.as_ref() == name && e.is_dir()))
+}
+
+/// Streams an already-open local file handle into a private temporary file while hashing its
+/// bytes with SHA-256, verifies the source handle did not change during the read, uploads that
+/// snapshot via `FtpPutFileW`, and removes the temporary staging file.
+pub fn upload_file_handle_hashed(
+    file: &mut std::fs::File,
+    remote_file_url: &str,
+) -> std::io::Result<([u8; 32], u64)> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    let u = parsed(remote_file_url)?;
+    let pre = crate::remote::local_handle_stamp(file)?;
+    let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!("rf-ftp-stage-{}-{nonce}.tmp", std::process::id()));
+    let mut stage = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    let copy_res = (|| -> std::io::Result<()> {
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            stage.write_all(&buf[..n])?;
+            total = total.saturating_add(n as u64);
+        }
+        stage.sync_data()?;
+        Ok(())
+    })();
+    drop(stage);
+    if let Err(e) = copy_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let post = match crate::remote::local_handle_stamp(file) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
+    if post != pre || total != pre.byte_len {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "local source file changed during FTP upload",
+        ));
+    }
+    let upload_res = (|| -> std::io::Result<()> {
+        let (_s, conn) = connect(&u)?;
+        let remote = wide(&u.path);
+        let l = wide(&tmp);
+        unsafe { FtpPutFileW(conn.0, PCWSTR(l.as_ptr()), PCWSTR(remote.as_ptr()), FTP_TRANSFER_TYPE_BINARY, None) }
+            .map_err(|e| std::io::Error::other(crate::tr::tr("FTP yükleme: {error}").replace("{error}", &describe(std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF)))))
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    upload_res?;
+    Ok((hasher.finalize().into(), total))
+}
+
 /// Computes the SHA-256 of a remote FTP file by reading it back into a temporary local file,
 /// only if its listed size is at most `max_bytes`. Returns `Ok(None)` when size is unknown or
 /// exceeds `max_bytes`.
