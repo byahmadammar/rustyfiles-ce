@@ -1344,7 +1344,12 @@ fn transfer_now_with_post_opts(
     let mark = Arc::new(std::sync::Mutex::new(None::<std::path::PathBuf>));
     let marker = mark.clone();
     let listed = sources.clone();
+    let block_hwnd = rf_win::shutdown_guard::last_window_hwnd();
     let id = start_with_id(cx, title, move |t| {
+        let _shutdown_guard = rf_win::shutdown_guard::ShutdownBlockGuard::acquire(
+            block_hwnd,
+            t!("Aktarım kurtarma günlüğü tamamlanıyor"),
+        );
         let _arriving = Arriving::bringing(&dest, &sources);
         noted.note(kind, &sources, &dest);
         execute_tracked_transfer_worker(
@@ -1556,6 +1561,12 @@ pub fn offer_resume(cx: &mut App) {
     let found = cx.background_spawn(async {
         // let the window settle first; the scan itself is a directory listing
         std::thread::sleep(std::time::Duration::from_millis(700));
+        if let Some(rec) = crate::settings::recovery_dir() {
+            let restored = crate::bulk_rename::recover_interrupted_renames(&rec);
+            if restored > 0 {
+                log::info!("recovery: restored {restored} interrupted rename staging file(s)");
+            }
+        }
         rf_win::fastcopy::interrupted()
     });
     cx.spawn(async move |cx| {
@@ -1639,7 +1650,12 @@ pub fn resume_job(cx: &mut App, job: rf_win::fastcopy::Interrupted) {
     let limit = u64::from(cx.global::<crate::settings::Settings>().copy_speed_limit) << 20;
     let (reread, noted) = reread_after();
     let on_done: OnDone = Box::new(move |_, cx: &mut App| reread(cx));
+    let block_hwnd = rf_win::shutdown_guard::last_window_hwnd();
     start_with(cx, title, move |t| {
+        let _shutdown_guard = rf_win::shutdown_guard::ShutdownBlockGuard::acquire(
+            block_hwnd,
+            t!("Aktarım kurtarma günlüğü tamamlanıyor"),
+        );
         noted.note(job.kind, &job.sources, &job.dest);
         t.limit.store(limit, Ordering::Relaxed);
         rf_win::fastcopy::resume(&job.journal, t)

@@ -1726,6 +1726,99 @@ fn reset_card(p: &Palette, sub: Sub) -> AnyElement {
     )
 }
 
+/// Local 5-slot rolling snapshot backup card on the Backup page.
+fn snapshot_backup_card(p: &Palette) -> AnyElement {
+    card(
+        p,
+        L::Save,
+        t!("Yerel anlık yedek oluştur"),
+        Some(t!("settings.toml, bookmarks.json ve tags.json dosyalarını 5 yuvalı yerel yedek halkasına kaydeder. Kurtarma günlüklerine dokunulmaz.")),
+        button("snapshot-backup", p, t!("Yedek al"), move |window, cx| {
+            match crate::backups::snapshot_now("manual") {
+                Ok(Some(path)) => {
+                    let count = crate::settings::backups_dir()
+                        .map(|d| crate::backups::list_snapshots(&d).len())
+                        .unwrap_or(1);
+                    let msg = format!("{}\n{} ({count}/5)", path.display(), t!("Yedek yuvası sayısı:"));
+                    crate::prompt::notice(t!("Yerel yedek oluşturuldu").to_string(), msg, window, cx);
+                }
+                Ok(None) => {
+                    crate::prompt::notice(
+                        t!("Yerel yedek").to_string(),
+                        t!("Yedeklenecek ayar dosyası henüz bulunamadı.").to_string(),
+                        window,
+                        cx,
+                    );
+                }
+                Err(e) => {
+                    crate::prompt::notice(t!("Yerel yedek hatası").to_string(), e.to_string(), window, cx);
+                }
+            }
+        }),
+    )
+}
+
+/// 1-Click Privacy Reset card: clears history/caches while strictly protecting unresolved `Recovery\`.
+fn privacy_reset_card(p: &Palette) -> AnyElement {
+    card(
+        p,
+        L::ShieldCheck,
+        t!("Tek tıkla gizlilik sıfırlama"),
+        Some(t!("Klasör geçmişini, arama geçmişini ve yeniden oluşturulabilir önbellekleri temizler. Çözümlenmemiş kurtarma kayıtları (Recovery) korunur.")),
+        button("privacy-reset", p, t!("Geçmişi temizle…"), move |window, cx| confirm_privacy_reset(window, cx)),
+    )
+}
+
+fn confirm_privacy_reset(window: &mut Window, cx: &mut App) {
+    use crate::prompt::{Button, Kind};
+    let unresolved = crate::settings::recovery_dir()
+        .map(|d| rf_win::fastcopy::unresolved_recovery_count(&d))
+        .unwrap_or(0);
+    let mut msg = t!("Arama geçmişi, klasör geçmişi ve küçük resim / dizin önbellekleri temizlenecek. Ayarlarınız, yer imleriniz ve etiketleriniz korunur.").to_string();
+    if unresolved > 0 {
+        msg.push_str(&format!(
+            "\n\n{} ({unresolved})",
+            t!("Çözümlenmemiş kurtarma kayıtları bulunduğu için Recovery klasörü korunacaktır.")
+        ));
+    }
+    crate::prompt::show(
+        t!("Tek tıkla gizlilik sıfırlama"),
+        Some(msg),
+        None,
+        vec![
+            Button::new(t!("Temizle"), Kind::Danger, move |_, window, cx| {
+                crate::folder_history::forget(None);
+                crate::settings::update(cx, |s| {
+                    s.search_history.clear();
+                    s.recent_hidden.clear();
+                    s.recent_removed.clear();
+                });
+                let outcome = crate::privacy_reset::run_privacy_reset();
+                let mut summary = format!(
+                    "{}: {}\n{}: {}",
+                    t!("Temizlenen dosyalar"),
+                    outcome.cleared_files,
+                    t!("Temizlenen önbellek klasörleri"),
+                    outcome.cleared_dirs
+                );
+                if outcome.recovery_preserved {
+                    summary.push_str(&format!(
+                        "\n\n{} ({})",
+                        t!("Recovery klasörü çözümlenmemiş kurtarma kayıtları nedeniyle korundu."),
+                        outcome.unresolved_recovery_count
+                    ));
+                }
+                crate::prompt::notice(t!("Gizlilik sıfırlama tamamlandı").to_string(), summary, window, cx);
+                window.refresh();
+                Ok(())
+            }),
+            Button::cancel(),
+        ],
+        window,
+        cx,
+    );
+}
+
 /// The reset-all card (issue 2143), on the backup page next to export and import.
 fn reset_all_card(p: &Palette) -> AnyElement {
     card(
@@ -1803,6 +1896,7 @@ fn confirm_reset_all(window: &mut Window, cx: &mut App) {
         vec![
             Button::new(t!("Tümünü sıfırla"), if count == 0 { Kind::Normal } else { Kind::Danger }, move |_, window, cx| {
                 if count > 0 {
+                    let _ = crate::backups::snapshot_now("pre-reset");
                     crate::settings::update(cx, |s| crate::settings_reset::reset_all_fields(s));
                 }
                 window.refresh();
@@ -6392,6 +6486,8 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             }
         }),
     ]);
+    out.push(snapshot_backup_card(p));
+    out.push(privacy_reset_card(p));
     out.push(reset_all_card(p));
     part_at(out.len(), Sub::GeneralStartup);
     out.extend(vec![

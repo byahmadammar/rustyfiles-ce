@@ -15,8 +15,6 @@ use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 
-use super::unique_path;
-
 /// Files up to this size go to the pool (bigger ones are streamed by the caller).
 pub(crate) const SMALL: u64 = 4 << 20;
 /// Writer threads: they mostly wait in the kernel (create / close and the antivirus scan on
@@ -49,6 +47,7 @@ struct Shared {
     room: Condvar,
     /// Folders already created.
     made: Mutex<HashSet<PathBuf>>,
+    zone: Option<std::sync::Arc<[u8]>>,
 }
 
 pub(crate) struct ParWriter {
@@ -57,9 +56,10 @@ pub(crate) struct ParWriter {
     sh: Arc<Shared>,
 }
 
-/// Creates `wanted` (or a free variant of its name: never overwrites) with `data`.
+/// Stages `data` into an exclusive hidden sibling `.rfpart`, calls `sync_data()`, applies optional
+/// NTFS `:Zone.Identifier:$DATA`, and commits atomically without overwriting existing targets.
 /// Returns whether the name had to change.
-pub(crate) fn write_new(wanted: &Path, data: &[u8], mtime: Option<SystemTime>, made: &Mutex<HashSet<PathBuf>>) -> Result<bool> {
+pub(crate) fn write_new(wanted: &Path, data: &[u8], mtime: Option<SystemTime>, made: &Mutex<HashSet<PathBuf>>, zone: Option<&[u8]>) -> Result<bool> {
     // each folder once (asking the file system again per file costs two calls through the
     // antivirus filter)
     if let Some(parent) = wanted.parent() {
@@ -68,39 +68,27 @@ pub(crate) fn write_new(wanted: &Path, data: &[u8], mtime: Option<SystemTime>, m
             made.lock().unwrap().insert(parent.to_path_buf());
         }
     }
-    // the plain name first; only a clash looks for a free one
-    let mut target = wanted.to_path_buf();
-    let mut file = loop {
-        match fs::OpenOptions::new().write(true).create_new(true).open(&target) {
-            Ok(f) => break f,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                let next = unique_path(wanted, true);
-                if next == target {
-                    // unique_path saw nothing there yet create_new did: someone else's race
-                    return Err(e).with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &target.display().to_string()));
-                }
-                target = next;
-            }
-            Err(e) => return Err(e).with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &target.display().to_string())),
-        }
-    };
-    let res = file.write_all(data).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &target.display().to_string()));
-    if res.is_ok() {
+    let (mut file, part) = crate::create_staging_rfpart(wanted)
+        .with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &wanted.display().to_string()))?;
+    let res = (|| -> Result<()> {
+        file.write_all(data).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))?;
         if let Some(t) = mtime {
             let _ = file.set_modified(t);
         }
-    }
+        file.sync_data().with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))?;
+        Ok(())
+    })();
     drop(file);
     if let Err(e) = res {
-        let _ = fs::remove_file(&target); // partial file
+        let _ = fs::remove_file(&part);
         return Err(e);
     }
-    Ok(target != wanted)
+    crate::commit_staged_rfpart(&part, wanted, false, zone)
 }
 
 impl ParWriter {
-    pub(crate) fn new(threads: usize) -> Self {
-        let sh = Arc::new(Shared::default());
+    pub(crate) fn new(threads: usize, zone: Option<std::sync::Arc<[u8]>>) -> Self {
+        let sh = Arc::new(Shared { zone, ..Shared::default() });
         let (tx, rx) = sync_channel::<Job>(1024);
         let rx = Arc::new(Mutex::new(rx));
         let threads = (0..threads.max(1))
@@ -177,7 +165,7 @@ fn worker(rx: &Mutex<Receiver<Job>>, sh: &Shared) {
         };
         let n = job.data.len() as u64;
         if !sh.stop.load(Ordering::Relaxed) && !sh.failed.load(Ordering::Relaxed) {
-            match write_new(&job.wanted, &job.data, job.mtime, &sh.made) {
+            match write_new(&job.wanted, &job.data, job.mtime, &sh.made, sh.zone.as_deref()) {
                 Ok(renamed) => {
                     sh.files.fetch_add(1, Ordering::Relaxed);
                     sh.bytes.fetch_add(n, Ordering::Relaxed);
@@ -214,7 +202,7 @@ mod tests {
     #[test]
     fn writes_everything_and_renames_clashes() {
         let d = tmp("ok");
-        let pw = ParWriter::new(8);
+        let pw = ParWriter::new(8, None);
         for i in 0..500u32 {
             pw.submit(d.join(format!("a/b{}/f{i}.txt", i % 7)), format!("içerik {i}").into_bytes(), None).unwrap();
         }
@@ -236,7 +224,7 @@ mod tests {
     fn an_error_reaches_the_reader() {
         let d = tmp("err");
         fs::write(d.join("dosya"), b"x").unwrap();
-        let pw = ParWriter::new(4);
+        let pw = ParWriter::new(4, None);
         // a folder can't be made where a file is
         pw.submit(d.join("dosya/içinde.txt"), b"y".to_vec(), None).unwrap();
         let err = pw.finish().unwrap_err();
@@ -247,7 +235,7 @@ mod tests {
     #[test]
     fn abandon_and_drop_do_not_hang() {
         let d = tmp("drop");
-        let pw = ParWriter::new(2);
+        let pw = ParWriter::new(2, None);
         for i in 0..200u32 {
             pw.submit(d.join(format!("f{i}")), vec![0; 1000], None).unwrap();
         }

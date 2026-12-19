@@ -257,6 +257,64 @@ pub(crate) fn run_plan_without_undo(dir: &std::path::Path, pairs: &[(String, Str
     execute_plan_internal(dir, pairs).0
 }
 
+/// Scans `rec_dir` for interrupted batch-rename recovery journals (`rename-*.rnj`).
+/// Rolls back any stranded `~rf*.tmp` temporary swap files back to their original names using
+/// non-replacing atomic rename (`rename_no_replace`), leaving existing originals untouched.
+/// Removes each `.rnj` journal ONLY once all of its temporary swap files are resolved.
+pub fn recover_interrupted_renames(rec_dir: &std::path::Path) -> usize {
+    let Ok(rd) = std::fs::read_dir(rec_dir) else { return 0 };
+    let mut recovered = 0usize;
+    let my_pid_prefix = format!("rename-{}-", std::process::id());
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|x| x.to_str()) != Some("rnj") {
+            continue;
+        }
+        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        // Skip journals created by this live process unless running unit tests with explicit fake name.
+        if !cfg!(test) && fname.starts_with(&my_pid_prefix) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let mut target_dir: Option<std::path::PathBuf> = None;
+        let mut steps: Vec<(String, String)> = Vec::new();
+        for line in text.lines() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            match parts.as_slice() {
+                ["D", d] => target_dir = Some(std::path::PathBuf::from(d)),
+                ["S", from, to] => steps.push(((*from).to_string(), (*to).to_string())),
+                _ => {}
+            }
+        }
+        let Some(dir) = target_dir else { continue };
+        let mut unresolved = 0usize;
+        // Reverse order: if a file was moved `orig -> ~rf*.tmp` and never moved to its final name,
+        // restore `~rf*.tmp -> orig` without overwriting anything.
+        for (orig, tmp) in steps.iter().rev() {
+            if !tmp.starts_with("~rf") || !tmp.ends_with(".tmp") {
+                continue;
+            }
+            let tmp_path = dir.join(tmp);
+            let orig_path = dir.join(orig);
+            if tmp_path.exists() {
+                if !orig_path.exists() {
+                    if rf_win::fileops::rename_no_replace(&tmp_path, &orig_path).is_ok() {
+                        recovered += 1;
+                    } else {
+                        unresolved += 1;
+                    }
+                } else {
+                    unresolved += 1;
+                }
+            }
+        }
+        if unresolved == 0 {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    recovered
+}
+
 fn write_rename_journal(dir: &std::path::Path, steps: &[rename::Step]) -> Option<std::path::PathBuf> {
     let rec_dir = rf_win::fastcopy::journal_dir().or_else(crate::settings::recovery_dir)?;
     std::fs::create_dir_all(&rec_dir).ok()?;
@@ -737,5 +795,29 @@ mod tests {
             assert_eq!(std::fs::read_to_string(dir.join(&src)).unwrap(), format!("payload-{i}"));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recover_interrupted_renames_restores_stranded_tmp_and_removes_rnj() {
+        let root = std::env::temp_dir().join(format!("rf-rnj-recover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("work");
+        let rec = root.join("Recovery");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&rec).unwrap();
+        // Simulate crash after moving `a.txt` -> `~rf99999_0_0.tmp`
+        std::fs::write(dir.join("~rf99999_0_0.tmp"), b"SAVED-ALPHA").unwrap();
+        let rnj = rec.join("rename-99999-12345.rnj");
+        std::fs::write(
+            &rnj,
+            format!("D\t{}\nS\ta.txt\t~rf99999_0_0.tmp\nS\t~rf99999_0_0.tmp\tb.txt\n", dir.display()),
+        )
+        .unwrap();
+        let restored = super::recover_interrupted_renames(&rec);
+        assert_eq!(restored, 1);
+        assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"SAVED-ALPHA");
+        assert!(!dir.join("~rf99999_0_0.tmp").exists());
+        assert!(!rnj.exists(), "resolved .rnj must be removed");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

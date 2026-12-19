@@ -81,6 +81,9 @@ struct Shared<'a> {
     only: &'a crate::Only,
     /// `Options::max_bytes`: the most all the writers may write.
     max: u64,
+    packed_len: u64,
+    explicit_max: bool,
+    zone: Option<std::sync::Arc<[u8]>>,
     done: AtomicU64,
     cancel: AtomicBool,
     stats: Mutex<ExtractStats>,
@@ -109,9 +112,10 @@ struct SmallFile {
 
 struct OpenFile {
     w: BufWriter<File>,
-    target: PathBuf,
-    /// The file it takes the place of once it is whole (`crate::Taken::Replace`).
-    over: Option<PathBuf>,
+    part: PathBuf,
+    wanted: PathBuf,
+    /// Explicit overwrite (`crate::Taken::Replace`).
+    over: bool,
     mtime: Option<std::time::SystemTime>,
     written: u64,
 }
@@ -234,27 +238,15 @@ impl rarchive::Sink for DiskSink<'_> {
             std::fs::create_dir_all(parent)
                 .map_err(|x| self.fail(anyhow::Error::new(x).context(crate::tr::tr("Klasör oluşturulamadı: {path}").replace("{path}", &parent.display().to_string()))))?;
         }
-        // Never overwrite: pick a free name; create_new closes the race window (other
-        // threads may be creating files in the same folder).
-        let mut target = super::unique_path(&wanted, true);
-        let file = loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
-                Ok(f) => break f,
-                // (every free name taken: the same one again would loop for ever, a private security report)
-                Err(x) if x.kind() == io::ErrorKind::AlreadyExists && super::unique_path(&wanted, true) != target => {
-                    target = super::unique_path(&wanted, true)
-                }
-                Err(x) => {
-                    return Err(self.fail(anyhow::Error::new(x).context(crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &target.display().to_string()))));
-                }
+        // Always stage into an exclusive sibling `.rfpart` file first and atomically commit on `end`.
+        let (file, part) = match crate::create_staging_rfpart(&wanted) {
+            Ok(fp) => fp,
+            Err(x) => {
+                return Err(self.fail(anyhow::Error::new(x).context(crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &wanted.display().to_string()))));
             }
         };
-        if target != wanted && !over {
-            self.sh.stats.lock().unwrap().renamed += 1;
-        }
         *self.sh.current.lock().unwrap() = name;
-        let over = (over && target != wanted).then_some(wanted);
-        self.open = Some(OpenFile { w: BufWriter::with_capacity(1 << 20, file), target, over, mtime: mtime(e), written: 0 });
+        self.open = Some(OpenFile { w: BufWriter::with_capacity(1 << 20, file), part, wanted, over, mtime: mtime(e), written: 0 });
         Ok(true)
     }
 
@@ -264,13 +256,13 @@ impl rarchive::Sink for DiskSink<'_> {
             s.data.extend_from_slice(b);
         } else if let Some(o) = self.open.as_mut() {
             if let Err(x) = o.w.write_all(b) {
-                let target = o.target.display().to_string();
+                let target = o.part.display().to_string();
                 return Err(self.fail(anyhow::Error::new(x).context(crate::tr::tr("Yazılamadı: {target}").replace("{target}", &target.to_string()))));
             }
             o.written += b.len() as u64;
         }
         let done = self.sh.done.fetch_add(b.len() as u64, Ordering::Relaxed) + b.len() as u64;
-        if done > self.sh.max {
+        if crate::exceeds_stream_caps(done, self.sh.max, self.sh.packed_len, self.sh.explicit_max) {
             return Err(self.fail(crate::too_big()));
         }
         Ok(())
@@ -281,25 +273,33 @@ impl rarchive::Sink for DiskSink<'_> {
             return pool.submit(s.wanted, s.data, s.mtime).map_err(|x| self.fail(x));
         }
         let Some(o) = self.open.take() else { return Ok(()) };
-        // flush + close (+ the antivirus scan) at normal priority; `file` drops before this
+        // flush + sync_data + close (+ the antivirus scan) at normal priority; `file` drops before rename
         let _io = IoPriority::raise();
-        let target = o.target.clone();
+        let part = o.part.clone();
         let file = match o.w.into_inner() {
             Ok(f) => f,
             Err(x) => {
-                let _ = std::fs::remove_file(&target);
-                return Err(self.fail(anyhow::Error::new(x.into_error()).context(crate::tr::tr("Yazılamadı: {path}").replace("{path}", &target.display().to_string()))));
+                let _ = std::fs::remove_file(&part);
+                return Err(self.fail(anyhow::Error::new(x.into_error()).context(crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))));
             }
         };
         if let Some(t) = o.mtime {
             let _ = file.set_modified(t);
         }
-        drop(file);
-        if let Some(Err(x)) = o.over.map(|old| crate::put_over(&target, &old)) {
-            let _ = std::fs::remove_file(&target);
-            return Err(self.fail(x));
+        if let Err(x) = file.sync_data() {
+            drop(file);
+            let _ = std::fs::remove_file(&part);
+            return Err(self.fail(anyhow::Error::new(x).context(crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))));
         }
+        drop(file);
+        let renamed = match crate::commit_staged_rfpart(&part, &o.wanted, o.over, self.sh.zone.as_deref()) {
+            Ok(r) => r,
+            Err(x) => return Err(self.fail(x)),
+        };
         let mut st = self.sh.stats.lock().unwrap();
+        if renamed {
+            st.renamed += 1;
+        }
         st.files += 1;
         st.bytes += o.written;
         Ok(())
@@ -311,7 +311,7 @@ impl Drop for DiskSink<'_> {
         // a member that didn't finish (error, cancel, bad checksum): no partial file
         if let Some(o) = self.open.take() {
             drop(o.w);
-            let _ = std::fs::remove_file(&o.target);
+            let _ = std::fs::remove_file(&o.part);
         }
     }
 }
@@ -390,10 +390,14 @@ pub(crate) fn extract(
         }
         room(total, free.map(|f| f.saturating_add(taken)))?;
     }
+    let zone = crate::current_zone_id();
     let sh = Shared {
         dest,
         only,
         max: crate::MAX_BYTES.with(|m| m.get()),
+        packed_len: crate::ARCHIVE_PACKED_LEN.with(|c| c.get()),
+        explicit_max: crate::EXPLICIT_MAX.with(|c| c.get()),
+        zone: zone.clone(),
         done: AtomicU64::new(0),
         // a cancel that is already pending stops the first member
         cancel: AtomicBool::new(cancelled()),
@@ -407,7 +411,7 @@ pub(crate) fn extract(
         progress(Progress { done_bytes: sh.done.load(Ordering::Relaxed), total_bytes: total, current });
     };
     // a solid archive decodes on one thread, which would also create every file, one by one
-    let pool = (a.is_solid() && small > 1).then(|| parwrite::ParWriter::new(parwrite::threads().min(small)));
+    let pool = (a.is_solid() && small > 1).then(|| parwrite::ParWriter::new(parwrite::threads().min(small), zone));
     let result = std::thread::scope(|s| {
         let (tx, rx) = std::sync::mpsc::channel();
         let (a, sh) = (&a, &sh);

@@ -185,6 +185,14 @@ fn save() {
     }
 }
 
+/// Synchronously flushes any pending debounced folder-history write (called on shutdown/logoff).
+pub fn flush_now() {
+    let pending = STORE.lock().save_pending;
+    if pending {
+        save();
+    }
+}
+
 /// The remembered folders, most recently visited first.
 pub fn snapshot() -> Vec<Visit> {
     loaded(&mut STORE.lock()).clone()

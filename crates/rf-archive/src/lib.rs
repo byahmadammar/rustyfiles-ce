@@ -167,28 +167,48 @@ pub enum Place {
 thread_local! {
     /// [`Options::max_bytes`] of the extraction running on this thread (the writers read it where the options do not reach).
     static MAX_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+    /// Compressed archive byte length for streaming decompression ratio-cap checks.
+    static ARCHIVE_PACKED_LEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Whether the caller passed an explicit `opts.max_bytes` cap.
+    static EXPLICIT_MAX: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// `:Zone.Identifier:$DATA` bytes captured from the source archive on NTFS so extracted files preserve Mark-of-the-Web.
-    static SOURCE_ZONE_ID: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+    static SOURCE_ZONE_ID: std::cell::RefCell<Option<std::sync::Arc<[u8]>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Returns true when streamed extraction output exceeds either the explicit byte cap or the
+/// default bomb-protection ratio cap (`> 64 MiB` extracted AND `> 1024:1` expansion ratio).
+pub(crate) fn exceeds_stream_caps(written_total: u64, max_bytes: u64, packed_len: u64, explicit_max: bool) -> bool {
+    if written_total > max_bytes {
+        return true;
+    }
+    !explicit_max
+        && packed_len > 0
+        && written_total > (64 << 20)
+        && written_total / packed_len.max(1) > 1024
+}
+
+pub(crate) fn current_zone_id() -> Option<std::sync::Arc<[u8]>> {
+    SOURCE_ZONE_ID.with(|z| z.borrow().clone())
 }
 
 #[cfg(windows)]
-fn read_zone_identifier(archive: &Path) -> Option<Vec<u8>> {
+fn read_zone_identifier(archive: &Path) -> Option<std::sync::Arc<[u8]>> {
     use std::io::Read;
     let mut ads = archive.as_os_str().to_owned();
     ads.push(":Zone.Identifier:$DATA");
     let f = fs::File::open(Path::new(&ads)).ok()?;
     let mut buf = Vec::new();
     f.take(64 * 1024).read_to_end(&mut buf).ok()?;
-    (!buf.is_empty()).then_some(buf)
+    (!buf.is_empty()).then(|| std::sync::Arc::from(buf))
 }
 
 #[cfg(not(windows))]
-fn read_zone_identifier(_archive: &Path) -> Option<Vec<u8>> {
+fn read_zone_identifier(_archive: &Path) -> Option<std::sync::Arc<[u8]>> {
     None
 }
 
 #[cfg(windows)]
-fn write_zone_identifier(path: &Path, zone: &[u8]) {
+pub(crate) fn write_zone_identifier(path: &Path, zone: &[u8]) {
     let mut ads = path.as_os_str().to_owned();
     ads.push(":Zone.Identifier:$DATA");
     if let Ok(mut f) = fs::OpenOptions::new().write(true).create(true).truncate(true).open(Path::new(&ads)) {
@@ -198,7 +218,7 @@ fn write_zone_identifier(path: &Path, zone: &[u8]) {
 }
 
 #[cfg(not(windows))]
-fn write_zone_identifier(_path: &Path, _zone: &[u8]) {}
+pub(crate) fn write_zone_identifier(_path: &Path, _zone: &[u8]) {}
 
 fn staging_rfpart_path(wanted: &Path, nonce: u64) -> PathBuf {
     let parent = wanted.parent().unwrap_or_else(|| Path::new("."));
@@ -212,6 +232,79 @@ fn next_part_nonce() -> u64 {
     static NONCE: AtomicU64 = AtomicU64::new(1);
     let ts = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     ts ^ NONCE.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+/// Creates an exclusive hidden sibling `.<name>.<pid>.<nonce>.rfpart` file via `create_new(true)`.
+pub(crate) fn create_staging_rfpart(wanted: &Path) -> io::Result<(File, PathBuf)> {
+    let mut part = staging_rfpart_path(wanted, next_part_nonce());
+    let mut tries = 0u32;
+    loop {
+        match fs::OpenOptions::new().write(true).create_new(true).open(&part) {
+            Ok(f) => return Ok((f, part)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 64 => {
+                tries += 1;
+                part = staging_rfpart_path(wanted, next_part_nonce());
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Commits a synced `.rfpart` staging file to `wanted`:
+/// - Writes NTFS `:Zone.Identifier:$DATA` when `zone` is present.
+/// - When `over` is `true`, verifies target type and calls `put_over` (`MOVEFILE_REPLACE_EXISTING`).
+/// - When `over` is `false`, uses non-replacing atomic `move_file_ex` retrying with numbered siblings
+///   so existing files are NEVER overwritten. Returns `Ok(renamed)`.
+/// Removes `part` on any error.
+pub(crate) fn commit_staged_rfpart(part: &Path, wanted: &Path, over: bool, zone: Option<&[u8]>) -> Result<bool> {
+    if let Some(bytes) = zone {
+        write_zone_identifier(part, bytes);
+    }
+    let res = if over {
+        put_over(part, wanted).map(|_| false)
+    } else {
+        let mut candidate = unique_path(wanted, true);
+        let mut attempts = 0u32;
+        loop {
+            match move_file_ex(part, &candidate, false) {
+                Ok(()) => break Ok(candidate != wanted),
+                Err(e)
+                    if matches!(e.kind(), io::ErrorKind::AlreadyExists)
+                        || matches!(e.raw_os_error(), Some(80 | 183)) =>
+                {
+                    attempts += 1;
+                    if attempts >= 1000 {
+                        break Err(anyhow::Error::new(e).context(
+                            crate::tr::tr("Dosya oluşturulamadı: {path}")
+                                .replace("{path}", &candidate.display().to_string()),
+                        ));
+                    }
+                    let next = unique_path(wanted, true);
+                    if next == candidate {
+                        let alt_parent = wanted.parent().unwrap_or_else(|| Path::new("."));
+                        let stem = wanted.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+                        let ext = wanted.extension().and_then(|s| s.to_str());
+                        candidate = match ext {
+                            Some(ex) if !ex.is_empty() => alt_parent.join(format!("{stem} ({attempts}).{ex}")),
+                            _ => alt_parent.join(format!("{stem} ({attempts})")),
+                        };
+                    } else {
+                        candidate = next;
+                    }
+                }
+                Err(e) => {
+                    break Err(anyhow::Error::new(e).context(
+                        crate::tr::tr("Yazılamadı: {path}")
+                            .replace("{path}", &candidate.display().to_string()),
+                    ));
+                }
+            }
+        }
+    };
+    if res.is_err() {
+        let _ = fs::remove_file(part);
+    }
+    res
 }
 
 #[cfg(windows)]
@@ -1148,18 +1241,10 @@ impl<'a> Extractor<'a> {
         // Always stage into an exclusive hidden sibling `.<name>.<pid>.<nonce>.rfpart` file first.
         // Final commit uses MoveFileExW with MOVEFILE_REPLACE_EXISTING ONLY when Overwrite (`over`)
         // was explicitly selected; otherwise non-replacing atomic rename protects existing targets.
-        let mut part = staging_rfpart_path(&wanted, next_part_nonce());
-        let mut tries = 0u32;
-        let mut file = loop {
-            match fs::OpenOptions::new().write(true).create_new(true).open(&part) {
-                Ok(f) => break f,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 64 => {
-                    tries += 1;
-                    part = staging_rfpart_path(&wanted, next_part_nonce());
-                }
-                Err(e) => return Err(e).with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &part.display().to_string())),
-            }
-        };
+        let (mut file, part) = create_staging_rfpart(&wanted)
+            .with_context(|| crate::tr::tr("Dosya oluşturulamadı: {path}").replace("{path}", &wanted.display().to_string()))?;
+        let packed_len = ARCHIVE_PACKED_LEN.with(|c| c.get());
+        let explicit_max = EXPLICIT_MAX.with(|c| c.get());
         self.emit(display, true);
         let res = (|| -> Result<u64> {
             let mut w = BufWriter::with_capacity(CHUNK, &mut file);
@@ -1179,7 +1264,7 @@ impl<'a> Extractor<'a> {
                 w.write_all(&self.buf[..k]).with_context(|| crate::tr::tr("Yazılamadı: {path}").replace("{path}", &part.display().to_string()))?;
                 n += k as u64;
                 self.done += k as u64;
-                if self.written_all.saturating_add(n) > self.max {
+                if exceeds_stream_caps(self.written_all.saturating_add(n), self.max, packed_len, explicit_max) {
                     return Err(too_big());
                 }
                 self.emit(display, false);
@@ -1194,66 +1279,8 @@ impl<'a> Extractor<'a> {
             Ok(n)
         })();
         drop(file);
-        if res.is_ok() {
-            SOURCE_ZONE_ID.with(|z| {
-                if let Some(bytes) = z.borrow().as_deref() {
-                    write_zone_identifier(&part, bytes);
-                }
-            });
-        }
-        let commit = res.and_then(|n| {
-            if over {
-                // Verify target did not unexpectedly change type (e.g. became a directory or symlink)
-                // before issuing MOVEFILE_REPLACE_EXISTING.
-                if let Ok(meta) = fs::symlink_metadata(&wanted) {
-                    if meta.is_dir() || meta.file_type().is_symlink() {
-                        anyhow::bail!(
-                            "{}",
-                            crate::tr::tr("Yazılamadı: {path}").replace("{path}", &wanted.display().to_string())
-                        );
-                    }
-                }
-                put_over(&part, &wanted).map(|_| (n, false))
-            } else {
-                let mut candidate = unique_path(&wanted, true);
-                let mut attempts = 0u32;
-                loop {
-                    match move_file_ex(&part, &candidate, false) {
-                        Ok(()) => break Ok((n, candidate != wanted)),
-                        Err(e)
-                            if matches!(e.kind(), io::ErrorKind::AlreadyExists)
-                                || matches!(e.raw_os_error(), Some(80 | 183)) =>
-                        {
-                            attempts += 1;
-                            if attempts >= 1000 {
-                                break Err(anyhow::Error::new(e).context(
-                                    crate::tr::tr("Dosya oluşturulamadı: {path}")
-                                        .replace("{path}", &candidate.display().to_string()),
-                                ));
-                            }
-                            let next = unique_path(&wanted, true);
-                            if next == candidate {
-                                let alt_parent = wanted.parent().unwrap_or_else(|| Path::new("."));
-                                let stem = wanted.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
-                                let ext = wanted.extension().and_then(|s| s.to_str());
-                                candidate = match ext {
-                                    Some(ex) if !ex.is_empty() => alt_parent.join(format!("{stem} ({attempts}).{ex}")),
-                                    _ => alt_parent.join(format!("{stem} ({attempts})")),
-                                };
-                            } else {
-                                candidate = next;
-                            }
-                        }
-                        Err(e) => {
-                            break Err(anyhow::Error::new(e).context(
-                                crate::tr::tr("Yazılamadı: {path}")
-                                    .replace("{path}", &candidate.display().to_string()),
-                            ));
-                        }
-                    }
-                }
-            }
-        });
+        let zone = current_zone_id();
+        let commit = res.and_then(|n| commit_staged_rfpart(&part, &wanted, over, zone.as_deref()).map(|r| (n, r)));
         match commit {
             Ok((n, was_renamed)) => {
                 if was_renamed {
@@ -1305,10 +1332,22 @@ pub fn extract_with(
         }
     }
     let _limit = Limit(MAX_BYTES.with(|m| m.replace(opts.max_bytes.unwrap_or(u64::MAX))));
-    struct ZoneGuard(Option<Vec<u8>>);
+    struct RatioGuard(u64, bool);
+    impl Drop for RatioGuard {
+        fn drop(&mut self) {
+            ARCHIVE_PACKED_LEN.with(|c| c.set(self.0));
+            EXPLICIT_MAX.with(|c| c.set(self.1));
+        }
+    }
+    let packed = source_len(archive).unwrap_or(0);
+    let _ratio = RatioGuard(
+        ARCHIVE_PACKED_LEN.with(|c| c.replace(packed)),
+        EXPLICIT_MAX.with(|c| c.replace(opts.max_bytes.is_some())),
+    );
+    struct ZoneGuard(Option<std::sync::Arc<[u8]>>);
     impl Drop for ZoneGuard {
         fn drop(&mut self) {
-            SOURCE_ZONE_ID.with(|z| *z.borrow_mut() = self.0.take());
+            SOURCE_ZONE_ID.with(|z| z.replace(self.0.take()));
         }
     }
     let _zone = ZoneGuard(SOURCE_ZONE_ID.with(|z| z.replace(read_zone_identifier(archive))));
@@ -1465,8 +1504,16 @@ fn renamed_as(answer: Option<&Taken>, at: PathBuf) -> PathBuf {
 }
 
 /// Puts the finished file `new` in the place of `old` (explicit Overwrite only);
-/// retries briefly while another program holds one of them.
+/// refuses to replace a directory or symlink, and retries briefly while another program holds one of them.
 pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
+    if let Ok(meta) = fs::symlink_metadata(old)
+        && (meta.is_dir() || meta.file_type().is_symlink())
+    {
+        anyhow::bail!(
+            "{}",
+            crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+        );
+    }
     // Windows does not replace a read-only file (a copy clears the attribute too)
     #[cfg(windows)]
     if let Ok(mut p) = fs::metadata(old).map(|m| m.permissions())
@@ -1839,7 +1886,9 @@ fn extract_tar(
     let mut ex = Extractor::new(dest, total, Some(counter.clone()), progress, cancelled).only(Only::new(opts));
     let mut ar = tar::Archive::new(open_stream(kind, archive, counter)?);
     // small files are written by a pool while the stream keeps decoding (see parwrite)
-    let pw = parwrite::ParWriter::new(parwrite::threads());
+    let pw = parwrite::ParWriter::new(parwrite::threads(), current_zone_id());
+    let packed_len = ARCHIVE_PACKED_LEN.with(|c| c.get());
+    let explicit_max = EXPLICIT_MAX.with(|c| c.get());
     // bytes of the small members already handed to the pool (those writers never see `Options`)
     let mut pooled = 0u64;
     let res = (|| -> Result<()> {
@@ -1870,7 +1919,7 @@ fn extract_tar(
                     }
                     // the pool writes on other threads, so `max_bytes` (what keeps a crafted archive from filling TEMP for
                     // the preview) has to count these bytes here, together with the big members `Extractor` wrote itself
-                    if ex.max != u64::MAX && ex.written_all.saturating_add(pooled).saturating_add(data.len() as u64) > ex.max {
+                    if exceeds_stream_caps(ex.written_all.saturating_add(pooled).saturating_add(data.len() as u64), ex.max, packed_len, explicit_max) {
                         return Err(too_big());
                     }
                     pooled += data.len() as u64;
@@ -4373,5 +4422,29 @@ mod tests {
         let _ = fs::remove_dir_all(root.parent().unwrap());
         let _ = fs::remove_dir_all(&out);
         let _ = fs::remove_dir_all(&out_dir_clash);
+    }
+
+    #[test]
+    fn parwrite_and_ratio_cap_behave_safely() {
+        let dir = tmp("parwrite-rfpart");
+        let existing = dir.join("keep.txt");
+        fs::write(&existing, b"KEEP-ORIGINAL").unwrap();
+        let made = std::sync::Mutex::new(HashSet::new());
+        let renamed = parwrite::write_new(&existing, b"NEW-CONTENT", None, &made, None).unwrap();
+        assert!(renamed, "parwrite must not overwrite existing target");
+        assert_eq!(fs::read(&existing).unwrap(), b"KEEP-ORIGINAL");
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("rfpart"))
+            .collect();
+        assert!(leftovers.is_empty(), "parwrite left .rfpart files: {leftovers:?}");
+        let _ = fs::remove_dir_all(&dir);
+
+        // Ratio cap triggers when > 64 MiB AND > 1024:1 expansion with no explicit max_bytes.
+        assert!(!exceeds_stream_caps(64 << 20, u64::MAX, 1024, false));
+        assert!(exceeds_stream_caps((64 << 20) + 1, u64::MAX, 1024, false));
+        assert!(!exceeds_stream_caps((64 << 20) + 1, u64::MAX, 1024, true));
+        assert!(exceeds_stream_caps(100, 99, 0, true));
     }
 }

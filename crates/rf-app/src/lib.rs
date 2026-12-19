@@ -600,7 +600,18 @@ fn open_main_window_handle(
         window_background: crate::theme::window_material(WindowBackgroundAppearance::MicaBackdrop),
         ..TitleBar::window_options()
     };
-    match crate::look::window::open_root_window_now(options, cx, move |window, cx| cx.new(|cx| Workspace::new(start, ipc, window, cx))) {
+    match crate::look::window::open_root_window_now(options, cx, move |window, cx| {
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(h) = HasWindowHandle::window_handle(window)
+                && let RawWindowHandle::Win32(w) = h.as_raw()
+            {
+                rf_win::shutdown_guard::install_window_hook(w.hwnd.get());
+            }
+        }
+        cx.new(|cx| Workspace::new(start, ipc, window, cx))
+    }) {
         Ok((handle, ws)) => Some((handle, ws)),
         Err(e) => {
             log::error!("open window: {e:#}");
@@ -1616,6 +1627,10 @@ pub fn main() {
         if let Some(d) = settings::recovery_dir() {
             rf_win::fastcopy::set_recovery_dirs(d, settings::legacy_ce_journal_dirs());
         }
+        // Register synchronous shutdown/logoff flush callback (WM_QUERYENDSESSION / WM_ENDSESSION).
+        rf_win::shutdown_guard::set_flush_callback(|| {
+            folder_history::flush_now();
+        });
         // folder sizes survive a restart (shown at once, measured again when asked for)
         if let Some(d) = settings::local_data_dir() {
             rf_win::foldersize::shared_cache().persist(d.join("foldersizes.bin"));
