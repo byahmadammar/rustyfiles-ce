@@ -537,7 +537,7 @@ mod tests {
         ];
 
         let targets = vec![work.join("مشروع"), f_lone.clone()];
-        let sizes: Vec<u64> = targets.iter().map(|p| size_of_parallel(p)).collect();
+        let sizes: Vec<u64> = targets.iter().map(|p| size_of_parallel(p).0).collect();
         let expected_bin_bytes: u64 = sizes.iter().sum();
 
         let tracker = Arc::new(Tracker::new(Box::new(|_, _, _| {}), Default::default()));
