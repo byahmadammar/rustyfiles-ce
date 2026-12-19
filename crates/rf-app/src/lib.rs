@@ -806,6 +806,9 @@ fn hands_over_early(multi_instance: bool, default_file_manager: bool, is_dir: Op
 /// leaves everything to the rest of `main`, which asks again in the same way (nobody ran: this process becomes the first instance
 /// there, with its guard).
 fn early_handover() -> bool {
+    if std::env::args().any(|a| a.starts_with("--ce-quit-after-window-ms=")) {
+        return false;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(message) = plain_folder_launch(&args) else { return false };
     let multi = std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_some();
@@ -1192,6 +1195,9 @@ pub fn main() {
     // Logs go to stderr and to rustyfiles.log in the settings folder; override the level with
     // RUST_LOG, or with log-filter.txt in the settings folder (`logfile::filter_override`: the shell host the guard starts gets no
     // RUST_LOG of ours). The hybrid renderer (gpui_platform_windows and gpui_renderer_d3d11 in the new fork, gpui_windows before) logs its GPU/CPU switches at info level.
+    // Classify cold vs warm start BEFORE `logfile::Tee::new()` creates `rustyfiles.log`.
+    let is_cold = settings::app_dir().is_none_or(|d| !d.join("settings.toml").is_file() && !d.join("rustyfiles.log").is_file());
+    lifecycle_timing::mark_start(is_cold);
     let filter = std::env::var("RUST_LOG").ok().filter(|f| !f.trim().is_empty()).or_else(logfile::filter_override).unwrap_or_else(|| "warn,gpui_windows=info,gpui_platform_windows=info,gpui_renderer_d3d11=info,rustyfiles::start=info".to_string());
     env_logger::Builder::new()
         .parse_filters(&filter)
@@ -1275,6 +1281,7 @@ pub fn main() {
         shell::note_host_start(&std::env::args().skip(1).collect::<Vec<_>>());
     }
     let arg = std::env::args().nth(1).map(|a| a.trim().trim_matches('"').to_string()).filter(|a| !a.is_empty());
+    let arg = arg.filter(|a| !a.starts_with("--ce-quit-after-window-ms="));
     let arg = arg.filter(|_| !open_look_settings && pick.is_none() && !bar_preview && !quick_search && !dock && !no_window && !background_start && !snip_only);
     // jump list task "New window"
     let new_window = arg.as_deref() == Some(rf_win::jumplist::NEW_WINDOW_ARG);
@@ -1624,8 +1631,6 @@ pub fn main() {
     gpui_platform_windows::hybrid::set_mode(settings::start_renderer_mode(dock));
     // (the first window on the CPU renderer or on the card: what this machine was like the last time, see `fast_start`)
     fast_start::before_app(!dock && !bar_preview && pick.is_none() && !quick_search && !snip_only && !no_window && !open_look_settings);
-    let is_cold = settings::app_dir().is_none_or(|d| !d.join("settings.toml").is_file());
-    lifecycle_timing::mark_start(is_cold);
     start_mark("before the app");
     let gpu_init_start = lifecycle_timing::now_instant();
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {

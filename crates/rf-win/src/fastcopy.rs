@@ -6007,36 +6007,27 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
         }
     };
 
-    let mut pending_ra: HashMap<usize, (PathBuf, PendingReplaceAside)> = HashMap::new();
+    let mut pending_ra: HashMap<usize, (PathBuf, PathBuf, NodeIdentity, u32)> = HashMap::new();
     let mut recorded_partials: HashMap<usize, (Vec<PathBuf>, (u32, u32, u32))> = HashMap::new();
     let mut stage_dirs: HashSet<PathBuf> = HashSet::new();
 
     for r in &records {
         match (r.first().map(String::as_str), r.len()) {
             (Some("RA"), 7) => {
-                if let (Ok(ix), Some(approved_target_id), Ok(orig_attrs), Some(commit_id)) = (
+                // `r[6]` (`commit_id`) is `"-"` (`None`) when interrupted after moving the original
+                // aside and before publishing the replacement — rollback does not require it.
+                let _ = decode_opt_node_id(&r[6]);
+                if let (Ok(ix), Some(approved_target_id), Ok(orig_attrs)) = (
                     r[1].parse::<usize>(),
                     decode_opt_node_id(&r[4]),
                     r[5].parse::<u32>(),
-                    decode_opt_node_id(&r[6]),
                 ) {
                     let dst = PathBuf::from(&r[2]);
                     let aside_path = PathBuf::from(&r[3]);
                     if let Some(p) = aside_path.parent().filter(|p| is_rfstage_dir(p)) {
                         stage_dirs.insert(p.to_path_buf());
                     }
-                    pending_ra.insert(
-                        ix,
-                        (
-                            dst,
-                            PendingReplaceAside {
-                                aside_path,
-                                approved_target_id,
-                                orig_attrs,
-                                commit_id,
-                            },
-                        ),
-                    );
+                    pending_ra.insert(ix, (dst, aside_path, approved_target_id, orig_attrs));
                 }
             }
             (Some("RC"), 2) => {
@@ -6080,21 +6071,21 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     }
 
     // 1. Roll back unresolved "RA" replace-aside originals (never overwrite changed destination).
-    for (_ix, (dst, ra)) in pending_ra {
+    for (_ix, (dst, aside_path, approved_target_id, orig_attrs)) in pending_ra {
         let aside_open = std::fs::OpenOptions::new()
             .access_mode(
                 FILE_READ_DATA_RAW | DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW,
             )
             .share_mode(1)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW)
-            .open(&ra.aside_path);
+            .open(&aside_path);
 
         let aside_handle = match aside_open {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
                 out.errors.push(format!(
                     "could not open replace-aside original '{}' for rollback: {e}",
-                    ra.aside_path.display()
+                    aside_path.display()
                 ));
                 continue;
             }
@@ -6106,13 +6097,13 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
             Err(e) => {
                 out.errors.push(format!(
                     "could not verify identity of replace-aside '{}': {e}",
-                    ra.aside_path.display()
+                    aside_path.display()
                 ));
                 continue;
             }
         };
-        if actual_id != ra.approved_target_id {
-            out.preserved_conflicts.push((dst, ra.aside_path));
+        if actual_id != approved_target_id {
+            out.preserved_conflicts.push((dst, aside_path));
             continue;
         }
 
@@ -6124,25 +6115,25 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
         {
             aside_info.dwFileAttributes
         } else {
-            ra.orig_attrs
+            orig_attrs
         };
 
         match probe_path(&dst, false) {
             ProbeState::NotFound => {
                 if let Err(ce) = clear_readonly_on_handle_checked(&aside_handle, cur_attrs) {
-                    out.errors.push(format!("failed clearing readonly on '{}': {ce}", ra.aside_path.display()));
+                    out.errors.push(format!("failed clearing readonly on '{}': {ce}", aside_path.display()));
                     continue;
                 }
                 match rename_handle_no_replace(&aside_handle, &dst) {
                     Ok(()) => {
-                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, orig_attrs);
                         out.rolled_back += 1;
                     }
                     Err(re) => {
-                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, orig_attrs);
                         out.errors.push(format!(
                             "failed restoring '{}' to '{}': {re}",
-                            ra.aside_path.display(),
+                            aside_path.display(),
                             dst.display()
                         ));
                     }
@@ -6155,12 +6146,12 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
                 let sibling = free_sibling_recovery_path(&dst);
                 match rename_handle_no_replace(&aside_handle, &sibling) {
                     Ok(()) => {
-                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, orig_attrs);
                         out.preserved_conflicts.push((dst, sibling));
                     }
                     Err(_) => {
-                        let _ = set_file_attributes_on_handle_checked(&aside_handle, ra.orig_attrs);
-                        out.preserved_conflicts.push((dst, ra.aside_path));
+                        let _ = set_file_attributes_on_handle_checked(&aside_handle, orig_attrs);
+                        out.preserved_conflicts.push((dst, aside_path));
                     }
                 }
             }
