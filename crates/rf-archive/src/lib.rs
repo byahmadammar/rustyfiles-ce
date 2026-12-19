@@ -7295,3 +7295,162 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod a09_v3_tests {
+    use super::*;
+
+    fn set_fault(f: Option<Box<dyn FnMut(ArchiveReplaceFault) -> io::Result<()>>>) {
+        ARCHIVE_REPLACE_FAULT_HOOK.with(|slot| *slot.borrow_mut() = f);
+    }
+
+    #[cfg(windows)]
+    fn attrs_of(p: &Path) -> u32 {
+        use std::os::windows::fs::MetadataExt;
+        fs::metadata(p).unwrap().file_attributes()
+    }
+
+    #[cfg(windows)]
+    fn set_attrs(p: &Path, attrs: u32) {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW};
+        use windows::core::PCWSTR;
+        let w: Vec<u16> = p
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            SetFileAttributesW(PCWSTR(w.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(attrs)).unwrap();
+        }
+    }
+
+    #[test]
+    fn a09_v3_readonly_hidden_preserved_and_rollback_and_crash_recovery() {
+        let root = std::env::temp_dir().join(format!("rf-a09-v3-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let rec = root.join("Recovery");
+        fs::create_dir_all(&rec).unwrap();
+
+        #[cfg(windows)]
+        {
+            const RO: u32 = 0x01;
+            const HIDDEN: u32 = 0x02;
+            const ARCHIVE: u32 = 0x20;
+            let orig = root.join("secret_ro_hidden.txt");
+            fs::write(&orig, b"ORIGINAL-RO-HIDDEN").unwrap();
+            set_attrs(&orig, RO | HIDDEN | ARCHIVE);
+            let orig_id = capture_regular_file_id(&orig).unwrap().unwrap();
+            let part = root.join(".secret.rfpart");
+            fs::write(&part, b"NEW-CONTENT").unwrap();
+            let warns: WarningLog = Default::default();
+
+            // 1. Publication failure rolls back byte-identical original AND preserves HIDDEN + READONLY!
+            set_fault(Some(Box::new(|pt| {
+                if pt == ArchiveReplaceFault::PublishFails {
+                    Err(io::Error::other("injected publish failure"))
+                } else {
+                    Ok(())
+                }
+            })));
+            let err =
+                put_over_with_recovery(&part, &orig, Some(orig_id), Some(&rec), Some(&warns))
+                    .unwrap_err();
+            set_fault(None);
+            assert!(err.to_string().contains("original restored"), "{err}");
+            assert_eq!(fs::read(&orig).unwrap(), b"ORIGINAL-RO-HIDDEN");
+            let after_attrs = attrs_of(&orig);
+            assert_ne!(after_attrs & RO, 0, "READONLY must be restored: {after_attrs:#x}");
+            assert_ne!(
+                after_attrs & HIDDEN,
+                0,
+                "HIDDEN must NOT be wiped by .max(NORMAL): {after_attrs:#x}"
+            );
+            assert!(
+                list_pending_archive_replacements(&rec).is_empty(),
+                "clean rollback removes .rfaside.rec"
+            );
+
+            // 2. AttrRestoreFails surfaces explicit warning/error and keeps recovery record.
+            set_fault(Some(Box::new(|pt| {
+                if pt == ArchiveReplaceFault::PublishFails
+                    || pt == ArchiveReplaceFault::AttrRestoreFails
+                {
+                    Err(io::Error::other("injected fault"))
+                } else {
+                    Ok(())
+                }
+            })));
+            let err2 =
+                put_over_with_recovery(&part, &orig, Some(orig_id), Some(&rec), Some(&warns))
+                    .unwrap_err();
+            set_fault(None);
+            assert!(err2.to_string().contains("restoring attributes"), "{err2}");
+            assert!(!warns.lock().unwrap().is_empty());
+            for r in list_pending_archive_replacements(&rec) {
+                let _ = fs::remove_file(r);
+            }
+            set_attrs(&orig, RO | HIDDEN | ARCHIVE);
+
+            // 3. Simulated crash after moving original to `.rfaside` -> idempotent recovery restores!
+            let orig_id2 = capture_regular_file_id(&orig).unwrap().unwrap();
+            set_fault(Some(Box::new(|pt| {
+                if pt == ArchiveReplaceFault::AfterMoveAsideBeforePublish {
+                    Err(io::Error::other("simulated power loss"))
+                } else {
+                    Ok(())
+                }
+            })));
+            assert!(
+                put_over_with_recovery(&part, &orig, Some(orig_id2), Some(&rec), Some(&warns))
+                    .is_err()
+            );
+            set_fault(None);
+            assert!(!orig.exists());
+            assert_eq!(list_pending_archive_replacements(&rec).len(), 1);
+            // If an unrelated file occupies `orig` during recovery, BOTH are preserved!
+            fs::write(&orig, b"UNRELATED-RACER").unwrap();
+            let rec_conf = recover_archive_replacements_in_dir(&rec);
+            assert_eq!(rec_conf.conflicts, 1);
+            assert_eq!(rec_conf.retained_records, 1);
+            assert_eq!(fs::read(&orig).unwrap(), b"UNRELATED-RACER");
+            // Remove unrelated racer -> recovery restores original + attributes, repeated run is no-op!
+            fs::remove_file(&orig).unwrap();
+            let rec_ok = recover_archive_replacements_in_dir(&rec);
+            assert_eq!(rec_ok.restored, 1, "{rec_ok:?}");
+            assert_eq!(fs::read(&orig).unwrap(), b"ORIGINAL-RO-HIDDEN");
+            assert_ne!(attrs_of(&orig) & HIDDEN, 0);
+            assert_ne!(attrs_of(&orig) & RO, 0);
+            let rec_noop = recover_archive_replacements_in_dir(&rec);
+            assert_eq!(rec_noop.restored, 0);
+            assert_eq!(rec_noop.retained_records, 0);
+            set_attrs(&orig, ARCHIVE);
+        }
+
+        // 4. Disappeared target after approval MUST fail!
+        let vanished = root.join("vanished.txt");
+        let vp = root.join(".v.rfpart");
+        fs::write(&vp, b"X").unwrap();
+        assert!(
+            put_over_with_recovery(&vp, &vanished, Some((1, 2, 3)), Some(&rec), None).is_err()
+        );
+        assert!(!vanished.exists());
+
+        // 5. Concurrent job-scoped metadata warning isolation (zero cross-job leakage!).
+        let w1: WarningLog = Default::default();
+        let w2: WarningLog = Default::default();
+        let (wc1, wc2) = (w1.clone(), w2.clone());
+        let t1 = std::thread::spawn(move || {
+            record_metadata_warning_to(Some(&wc1), "JOB1-ADS-FAIL".into());
+        });
+        let t2 = std::thread::spawn(move || {
+            record_metadata_warning_to(Some(&wc2), "JOB2-ADS-FAIL".into());
+        });
+        t1.join().unwrap();
+        t2.join().unwrap();
+        assert_eq!(w1.lock().unwrap().as_slice(), ["JOB1-ADS-FAIL"]);
+        assert_eq!(w2.lock().unwrap().as_slice(), ["JOB2-ADS-FAIL"]);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

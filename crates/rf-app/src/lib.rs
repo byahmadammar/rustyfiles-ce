@@ -1444,6 +1444,43 @@ pub fn main() {
                 }
             }
         }
+        Some("--ce-version") => {
+            println!("version={}", installer::version());
+            println!("version_full={}", installer::version_full());
+            println!("app_id={}", installer::window_app_id());
+            println!("portable={}", rf_win::portable::data_dir().is_some());
+            println!(
+                "data_dir={}",
+                settings::app_dir()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default()
+            );
+            std::process::exit(0);
+        }
+        Some("--ce-privacy-reset") => {
+            if let Some(rec) = settings::recovery_dir() {
+                rf_win::fastcopy::set_recovery_dirs(rec, settings::legacy_ce_journal_dirs());
+            }
+            let out = privacy_reset::run_privacy_reset_ex(false);
+            println!("cleared_files={}", out.cleared_files);
+            println!("cleared_dirs={}", out.cleared_dirs);
+            println!("recovery_preserved={}", out.recovery_preserved);
+            println!(
+                "unresolved_recovery_count={}",
+                out.unresolved_recovery_count
+            );
+            println!("errors={}", out.errors.len());
+            for e in &out.errors {
+                eprintln!("privacy reset error: {e}");
+            }
+            if !out.errors.is_empty() {
+                std::process::exit(1);
+            } else if out.recovery_preserved {
+                std::process::exit(20);
+            } else {
+                std::process::exit(0);
+            }
+        }
         Some("--ce-backup-settings") => {
             let code = match backups::snapshot_now("cli-backup") {
                 Ok(_) => 0,

@@ -5084,4 +5084,389 @@ mod tests {
             "read_dir error without prefix hits must return Unindexed, NEVER Complete"
         );
     }
+
+    #[test]
+    fn a18_v3_coverage_fallback_lost_process_and_arabic_queries() {
+        // 1. Arabic queries with folder scope preserve Unicode paths and trigger no unsupported syntax error.
+        let scope = PathBuf::from(r"C:\اختبار\الوثائق");
+        for q in [
+            "تقرير",
+            "الوثائق",
+            "مشروع",
+            "الصور",
+            "نسخة احتياطية",
+            "ملخص",
+            "دراسة",
+        ] {
+            let built = build_query(q, Some(&scope), &SearchFilters::default());
+            assert!(built.contains(q), "query lost Arabic term {q}: {built}");
+            assert!(
+                built.contains(r"C:\اختبار\الوثائق\"),
+                "query lost scoped trailing backslash: {built}"
+            );
+            assert!(
+                detect_unsupported_everything_syntax(q, &SearchFilters::default()).is_none(),
+                "Arabic query {q} falsely flagged unsupported"
+            );
+        }
+
+        // 2. Complete vs missing vs partial vs IPC-error coverage (lost Everything process / metadata failure).
+        let base = std::env::temp_dir().join(format!("rf-ev-a18-v3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("تقرير.txt"), b"ok").unwrap();
+        std::fs::write(base.join("دراسة.pdf"), b"ok").unwrap();
+
+        let mut q_ok = |_: &str| {
+            let mut set = std::collections::HashSet::new();
+            set.insert("تقرير.txt".to_string());
+            set.insert("دراسة.pdf".to_string());
+            Ok((set, false))
+        };
+        let mut q_partial = |_: &str| {
+            let mut set = std::collections::HashSet::new();
+            set.insert("تقرير.txt".to_string());
+            Ok((set, false))
+        };
+        let mut q_ipc_err = |_: &str| Err(());
+        let mut q_prefix_yes = |_: &Path| Ok(true);
+        let mut q_prefix_no = |_: &Path| Ok(false);
+        let mut q_exact_no = |_: &Path| Ok(false);
+
+        assert_eq!(
+            evaluate_dir_coverage_with(&base, 0, &mut q_ok, &mut q_prefix_yes, &mut q_exact_no),
+            ScopeCoverage::Complete
+        );
+        assert_eq!(
+            evaluate_dir_coverage_with(
+                &base,
+                0,
+                &mut q_partial,
+                &mut q_prefix_yes,
+                &mut q_exact_no
+            ),
+            ScopeCoverage::PartiallyIndexed
+        );
+        assert_eq!(
+            evaluate_dir_coverage_with(
+                &base,
+                0,
+                &mut q_ipc_err,
+                &mut q_prefix_yes,
+                &mut q_exact_no
+            ),
+            ScopeCoverage::Unindexed
+        );
+        assert_eq!(
+            evaluate_dir_coverage_with(
+                &base,
+                0,
+                &mut q_ipc_err,
+                &mut q_prefix_no,
+                &mut q_exact_no
+            ),
+            ScopeCoverage::Unindexed
+        );
+
+        // 3. `DiskSample::had_enum_or_meta_error` defaults to false on clean readable dir and never leaks Complete when missing.
+        let sample = sample_disk_children(&base, 10).unwrap();
+        assert!(!sample.had_enum_or_meta_error);
+        assert_eq!(sample.children.len(), 2);
+
+        // 4. Native fallback triggers on NotRunning, DbNotLoaded, RootNotIndexed, PartiallyIndexed, and IpcError.
+        for outcome in [
+            SearchOutcome::NotRunning,
+            SearchOutcome::DbNotLoaded,
+            SearchOutcome::RootNotIndexed,
+            SearchOutcome::PartiallyIndexed {
+                hits: 1,
+                total_in_db: 2,
+            },
+            SearchOutcome::IpcError("lost Everything process".into()),
+        ] {
+            assert!(
+                outcome.should_fallback(),
+                "{outcome:?} must fall back to native indexing"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    #[ignore = "requires Sandbox Gate F synthetic corpus (RUSTYFILES_LIVE_EVERYTHING_ROOT, RUSTYFILES_GATE_F_JSON_OUT)"]
+    fn gate_f_arabic_everything_and_native_benchmark() {
+        fn collect_files_recursive(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in rd.flatten() {
+                let p = entry.path();
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                if meta.is_dir() {
+                    collect_files_recursive(&p, out);
+                } else {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    out.push((name, p));
+                }
+            }
+        }
+        fn native_search(root: &Path, query: &str) -> Vec<String> {
+            let ql = query.to_lowercase();
+            let mut files = Vec::new();
+            collect_files_recursive(root, &mut files);
+            let mut hits: Vec<String> = files
+                .into_iter()
+                .filter(|(name, _)| name.to_lowercase().contains(&ql))
+                .map(|(name, _)| name)
+                .collect();
+            hits.sort();
+            hits.dedup();
+            hits
+        }
+        fn percentile_ms(samples_us: &mut [u64], pct: f64) -> f64 {
+            if samples_us.is_empty() {
+                return -1.0;
+            }
+            samples_us.sort_unstable();
+            let idx = (((samples_us.len() - 1) as f64) * pct).round() as usize;
+            (samples_us[idx.min(samples_us.len() - 1)] as f64) / 1000.0
+        }
+        fn json_esc(s: &str) -> String {
+            let mut o = String::with_capacity(s.len());
+            for ch in s.chars() {
+                match ch {
+                    '"' => o.push_str("\\\""),
+                    '\\' => o.push_str("\\\\"),
+                    '\n' => o.push_str("\\n"),
+                    '\r' => o.push_str("\\r"),
+                    '\t' => o.push_str("\\t"),
+                    c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+                    c => o.push(c),
+                }
+            }
+            o
+        }
+        fn json_str_arr(items: &[String]) -> String {
+            let inner: Vec<String> = items.iter().map(|s| format!("\"{}\"", json_esc(s))).collect();
+            format!("[{}]", inner.join(","))
+        }
+
+        let root_str = std::env::var("RUSTYFILES_LIVE_EVERYTHING_ROOT")
+            .expect("RUSTYFILES_LIVE_EVERYTHING_ROOT required");
+        let root = PathBuf::from(&root_str);
+        assert!(root.is_dir(), "root missing: {}", root.display());
+        let unindexed = std::env::var("RUSTYFILES_LIVE_UNINDEXED_ROOT")
+            .ok()
+            .map(PathBuf::from);
+        let out_path = std::env::var("RUSTYFILES_GATE_F_JSON_OUT")
+            .expect("RUSTYFILES_GATE_F_JSON_OUT required");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !is_ready() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let ev_ready = is_ready();
+        let info = status_info();
+        let t_peek = Instant::now();
+        let _ = peek_is_ready_nonblocking();
+        let peek_us = t_peek.elapsed().as_micros() as u64;
+
+        let queries = [
+            "تقرير",
+            "الوثائق",
+            "مشروع",
+            "الصور",
+            "نسخة احتياطية",
+            "ملخص",
+            "دراسة",
+        ];
+
+        let mut query_json = Vec::new();
+        for q in queries {
+            let expected = native_search(&root, q);
+            let mut ev_us = Vec::new();
+            let mut ev_hits_sorted = Vec::new();
+            let mut ev_outcome = String::new();
+            if ev_ready {
+                // Warmup once
+                let mut warm_buf = Vec::new();
+                let _ = search_stream(
+                    q,
+                    Some(&root),
+                    &SearchFilters::default(),
+                    SortKey::Name,
+                    false,
+                    false,
+                    200,
+                    &|| false,
+                    &mut |b| warm_buf.extend(b),
+                );
+                for iter in 0..15 {
+                    let mut hits = Vec::new();
+                    let t0 = Instant::now();
+                    let out = search_stream(
+                        q,
+                        Some(&root),
+                        &SearchFilters::default(),
+                        SortKey::Name,
+                        false,
+                        false,
+                        200,
+                        &|| false,
+                        &mut |b| hits.extend(b),
+                    );
+                    ev_us.push(t0.elapsed().as_micros() as u64);
+                    if iter == 0 {
+                        ev_outcome = format!("{out:?}");
+                        ev_hits_sorted = hits.into_iter().map(|h| h.entry.name.to_string()).collect();
+                        ev_hits_sorted.sort();
+                        ev_hits_sorted.dedup();
+                    }
+                }
+            } else {
+                ev_outcome = "NotRunning".into();
+            }
+
+            let mut nat_us = Vec::new();
+            let mut nat_hits_sorted = Vec::new();
+            for iter in 0..15 {
+                let t0 = Instant::now();
+                let hits = native_search(&root, q);
+                nat_us.push(t0.elapsed().as_micros() as u64);
+                if iter == 0 {
+                    nat_hits_sorted = hits;
+                }
+            }
+
+            let expected_set: std::collections::BTreeSet<&String> = expected.iter().collect();
+            let ev_set: std::collections::BTreeSet<&String> = ev_hits_sorted.iter().collect();
+            let nat_set: std::collections::BTreeSet<&String> = nat_hits_sorted.iter().collect();
+
+            let ev_missing: Vec<String> = expected_set
+                .difference(&ev_set)
+                .map(|s| (*s).clone())
+                .collect();
+            let ev_unexpected: Vec<String> = ev_set
+                .difference(&expected_set)
+                .map(|s| (*s).clone())
+                .collect();
+            let nat_missing: Vec<String> = expected_set
+                .difference(&nat_set)
+                .map(|s| (*s).clone())
+                .collect();
+            let nat_unexpected: Vec<String> = nat_set
+                .difference(&expected_set)
+                .map(|s| (*s).clone())
+                .collect();
+
+            let ev_p50 = percentile_ms(&mut ev_us, 0.50);
+            let ev_p95 = percentile_ms(&mut ev_us, 0.95);
+            let nat_p50 = percentile_ms(&mut nat_us, 0.50);
+            let nat_p95 = percentile_ms(&mut nat_us, 0.95);
+
+            query_json.push(format!(
+                "{{\"query\":\"{}\",\"expected\":{},\"everything_hits\":{},\"everything_missing\":{},\"everything_unexpected\":{},\"everything_outcome\":\"{}\",\"everything_p50_ms\":{:.3},\"everything_p95_ms\":{:.3},\"native_hits\":{},\"native_missing\":{},\"native_unexpected\":{},\"native_p50_ms\":{:.3},\"native_p95_ms\":{:.3}}}",
+                json_esc(q),
+                json_str_arr(&expected),
+                json_str_arr(&ev_hits_sorted),
+                json_str_arr(&ev_missing),
+                json_str_arr(&ev_unexpected),
+                json_esc(&ev_outcome),
+                ev_p50,
+                ev_p95,
+                json_str_arr(&nat_hits_sorted),
+                json_str_arr(&nat_missing),
+                json_str_arr(&nat_unexpected),
+                nat_p50,
+                nat_p95,
+            ));
+
+            assert!(
+                nat_missing.is_empty() && nat_unexpected.is_empty(),
+                "native mismatch for {q}: missing={nat_missing:?} unexpected={nat_unexpected:?}"
+            );
+            if ev_ready {
+                assert!(
+                    ev_missing.is_empty() && ev_unexpected.is_empty(),
+                    "Everything mismatch for {q}: missing={ev_missing:?} unexpected={ev_unexpected:?} outcome={ev_outcome}"
+                );
+            }
+        }
+
+        let (unidx_outcome, unidx_fallback) = if let Some(u) = unindexed.as_deref().filter(|p| p.is_dir()) {
+            let out = search_stream(
+                "unindexed_probe",
+                Some(u),
+                &SearchFilters::default(),
+                SortKey::Name,
+                false,
+                false,
+                20,
+                &|| false,
+                &mut |_| {},
+            );
+            let fb = out.should_fallback();
+            (format!("{out:?}"), fb)
+        } else {
+            ("skipped".into(), false)
+        };
+
+        // Partial parent coverage check: C:\ should NOT claim Complete when only C:\SandboxLiveBench is indexed.
+        let (partial_cov, partial_fallback) = if let Some(peer) = everything_peer() {
+            let cov = verify_dir_coverage_live(
+                peer,
+                Path::new(r"C:\"),
+                Instant::now() + Duration::from_secs(5),
+            );
+            let fb = cov != ScopeCoverage::Complete;
+            (format!("{cov:?}"), fb)
+        } else {
+            ("NotRunning".into(), true)
+        };
+
+        let json = format!(
+            "{{\"everything_ready\":{},\"status_info\":\"{}\",\"ui_peek_us\":{},\"unindexed_outcome\":\"{}\",\"unindexed_should_fallback\":{},\"partial_parent_coverage\":\"{}\",\"partial_should_fallback\":{},\"queries\":[{}]}}",
+            ev_ready,
+            json_esc(&format!("{info:?}")),
+            peek_us,
+            json_esc(&unidx_outcome),
+            unidx_fallback,
+            json_esc(&partial_cov),
+            partial_fallback,
+            query_json.join(","),
+        );
+        std::fs::write(&out_path, json.as_bytes()).expect("write Gate F JSON");
+        if ev_ready {
+            assert!(unidx_fallback, "unindexed root must fall back");
+            assert!(partial_fallback, "partial parent C:\\ must fall back");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Sandbox Gate F with Everything stopped (RUSTYFILES_LIVE_EVERYTHING_ROOT)"]
+    fn gate_f_everything_absent_fallback() {
+        let root = PathBuf::from(
+            std::env::var("RUSTYFILES_LIVE_EVERYTHING_ROOT")
+                .expect("RUSTYFILES_LIVE_EVERYTHING_ROOT required"),
+        );
+        assert!(!is_ready(), "Everything must be stopped for absent-fallback check");
+        let out = search_stream(
+            "تقرير",
+            Some(&root),
+            &SearchFilters::default(),
+            SortKey::Name,
+            false,
+            false,
+            50,
+            &|| false,
+            &mut |_| {},
+        );
+        assert!(
+            matches!(out, SearchOutcome::NotRunning),
+            "expected NotRunning when Everything absent, got {out:?}"
+        );
+        assert!(out.should_fallback());
+    }
 }

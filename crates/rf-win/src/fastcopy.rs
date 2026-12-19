@@ -15963,3 +15963,115 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
+
+#[cfg(test)]
+mod a05_a17_v3_tests {
+    use super::*;
+
+    #[test]
+    fn a05_v3_corrupt_and_invalid_journals_are_never_discarded_on_resume_or_discard() {
+        let root = std::env::temp_dir().join(format!("rf-a05-v3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let mk = |name: &str, recs: &[&[&str]], tail: &[u8]| -> PathBuf {
+            let p = root.join(name);
+            {
+                let mut w = crate::journal::Writer::create(&p).unwrap();
+                for r in recs {
+                    w.record(r).unwrap();
+                }
+                w.sync().unwrap();
+            }
+            if !tail.is_empty() {
+                use std::io::Write;
+                let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+                f.write_all(tail).unwrap();
+            }
+            p
+        };
+
+        // 1. Missing P record.
+        let no_p = mk(
+            "no_p.jrn",
+            &[
+                &["B", "c", "0", "0", r"C:\dst", r"C:\src"],
+                &["J", "c", "0", "10", r"C:\src\a", r"C:\dst\a"],
+            ],
+            &[],
+        );
+        // 2. Missing B record.
+        let no_b = mk("no_b.jrn", &[&["P"]], &[]);
+        // 3. Valid CRC but structurally invalid T pointing at src/dst (not .rfstage-/.rfpart).
+        let bad_t = mk(
+            "bad_t.jrn",
+            &[
+                &["B", "c", "0", "0", r"C:\dst", r"C:\src"],
+                &["J", "c", "0", "10", r"C:\src\a", r"C:\dst\a"],
+                &["P"],
+                &["T", "0", r"C:\dst\a", "1:2:3"],
+            ],
+            &[],
+        );
+        // 4. Truncated final record.
+        let trunc = mk(
+            "trunc.jrn",
+            &[
+                &["B", "c", "0", "0", r"C:\dst", r"C:\src"],
+                &["J", "c", "0", "10", r"C:\src\a", r"C:\dst\a"],
+                &["P"],
+            ],
+            b"deadbe",
+        );
+
+        let tracker = Arc::new(Tracker::new(
+            Box::new(|_, _, _| {}),
+            Arc::new(AtomicBool::new(false)),
+        ));
+        for p in [&no_p, &no_b, &bad_t, &trunc] {
+            assert!(
+                resume_inner(p, tracker.clone(), None).is_err(),
+                "invalid journal {} MUST return Err (never Ok(true))",
+                p.display()
+            );
+            assert!(
+                p.is_file(),
+                "invalid journal {} MUST NOT be auto-discarded on failed resume",
+                p.display()
+            );
+            let d = discard_safely(p);
+            assert!(
+                !d.errors.is_empty() && p.is_file(),
+                "discard_safely MUST preserve invalid journal {}: {d:?}",
+                p.display()
+            );
+        }
+
+        // Strict recovery count includes `.rfaside.rec` files too (A09/A10).
+        let rec_file = root.join("rfaside-1.rfaside.rec");
+        std::fs::write(&rec_file, b"record").unwrap();
+        assert_eq!(unresolved_recovery_count_strict(&root).unwrap(), 5);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a17_v3_shutdown_flush_reports_busy_lock_timeout_and_sync_error() {
+        let _busy = crate::shutdown_guard::register_durable_sync_hook(|budget| {
+            assert!(budget <= Duration::from_millis(200));
+            Err("journal writer lock busy past shutdown deadline".to_string())
+        });
+        let _sync_err = crate::shutdown_guard::register_durable_sync_hook(|_| {
+            Err("FlushFileBuffers I/O error".to_string())
+        });
+        let _ok = crate::shutdown_guard::register_durable_sync_hook(|_| Ok(()));
+        let report =
+            crate::shutdown_guard::flush_for_shutdown_with_deadline(Duration::from_millis(120));
+        assert!(!report.all_durable());
+        assert!(report.lock_timeouts >= 1, "{report:?}");
+        assert!(report.sync_failures >= 1, "{report:?}");
+        assert!(report.flushed_ok >= 1, "{report:?}");
+        assert!(crate::shutdown_guard::has_unresolved_flush_failure());
+        crate::shutdown_guard::cancel_shutdown_state();
+    }
+}

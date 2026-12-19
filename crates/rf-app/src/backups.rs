@@ -389,4 +389,115 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn a10_v3_foreign_file_in_snapshot_is_rejected_and_preserved() {
+        let root = std::env::temp_dir().join(format!("rf-backups-a10-foreign-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let backups = data.join("backups");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("settings.toml"), "theme = \"dark\"\n").unwrap();
+
+        let slot = snapshot_into(&data, &backups, "s1", MAX_SLOTS)
+            .unwrap()
+            .unwrap();
+        assert!(verify_snapshot(&slot).is_ok());
+
+        // User drops a foreign file inside an otherwise valid snapshot directory.
+        let foreign = slot.join("personal_notes.txt");
+        std::fs::write(&foreign, b"DO NOT DELETE").unwrap();
+
+        let err = verify_snapshot(&slot).unwrap_err();
+        assert!(
+            err.contains("untracked") || err.contains("foreign"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            remove_verified_snapshot(&slot).is_err(),
+            "must refuse removing snapshot containing foreign file"
+        );
+        assert!(foreign.is_file(), "foreign file must remain intact");
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"DO NOT DELETE");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a10_v3_oldest_of_five_snapshots_is_pinned_during_restore() {
+        let root = std::env::temp_dir().join(format!("rf-backups-a10-pin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let backups = data.join("backups");
+        std::fs::create_dir_all(&data).unwrap();
+
+        let mut created = Vec::new();
+        for i in 0..MAX_SLOTS {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::fs::write(data.join("settings.toml"), format!("step = {i}\n")).unwrap();
+            let slot = snapshot_into(&data, &backups, &format!("s{i}"), MAX_SLOTS)
+                .unwrap()
+                .unwrap();
+            created.push(slot);
+        }
+        let oldest = &created[0];
+        assert!(verify_snapshot(oldest).is_ok());
+
+        // Modify live settings, then restore the OLDEST of the 5 slots.
+        std::fs::write(data.join("settings.toml"), "step = 999\n").unwrap();
+        let restored = restore_snapshot(oldest, &data, &backups).unwrap();
+        assert_eq!(restored, 1);
+        assert!(
+            verify_snapshot(oldest).is_ok(),
+            "pinned oldest snapshot must survive pre-restore 5-slot rotation"
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join("settings.toml")).unwrap(),
+            "step = 0\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a10_v3_corrupt_manifest_missing_file_and_recovery_preserved_on_reset() {
+        let root = std::env::temp_dir().join(format!("rf-backups-a10-edges-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let local = root.join("local");
+        let recovery = local.join("Recovery");
+        let backups = data.join("backups");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&recovery).unwrap();
+        std::fs::write(data.join("settings.toml"), "live = true\n").unwrap();
+
+        // 1. Missing tracked file in snapshot aborts restore before touching live data.
+        let slot_missing = snapshot_into(&data, &backups, "miss", MAX_SLOTS)
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(slot_missing.join("settings.toml")).unwrap();
+        std::fs::write(data.join("settings.toml"), "live = \"keep\"\n").unwrap();
+        assert!(restore_snapshot(&slot_missing, &data, &backups).is_err());
+        assert_eq!(
+            std::fs::read_to_string(data.join("settings.toml")).unwrap(),
+            "live = \"keep\"\n"
+        );
+
+        // 2. Corrupt manifest is rejected and preserved.
+        let corrupt_slot = backups.join("snap-corrupt");
+        std::fs::create_dir_all(&corrupt_slot).unwrap();
+        std::fs::write(corrupt_slot.join(MANIFEST_FILE), b"{not-json").unwrap();
+        assert!(verify_snapshot(&corrupt_slot).is_err());
+        assert!(corrupt_slot.join(MANIFEST_FILE).is_file());
+
+        // 3. Unresolved `.jrn`, `.rnj`, and `.rfaside.rec` survive privacy reset even with delete_backups=true.
+        std::fs::write(recovery.join("op1.jrn"), b"pending").unwrap();
+        std::fs::write(recovery.join("op2.rnj"), b"pending").unwrap();
+        std::fs::write(recovery.join("op3.rfaside.rec"), b"pending").unwrap();
+        let outcome = crate::privacy_reset::reset_privacy_dirs_ex(&data, &local, &recovery, true);
+        assert!(outcome.recovery_preserved);
+        assert!(outcome.unresolved_recovery_count >= 3);
+        assert!(recovery.join("op1.jrn").is_file());
+        assert!(recovery.join("op2.rnj").is_file());
+        assert!(recovery.join("op3.rfaside.rec").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

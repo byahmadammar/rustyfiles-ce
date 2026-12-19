@@ -1165,3 +1165,198 @@ mod tests {
         assert_eq!(super::label(&mv), super::t!("Taşıma"));
     }
 }
+
+#[cfg(test)]
+mod a07_a08_v3_tests {
+    use super::*;
+    use core::prelude::v1::test;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a07_v3_multi_group_aggregator_preserves_retryable_on_second_group_failure() {
+        let opp = Mutex::new(Vec::new());
+        let retry = Mutex::new(Vec::new());
+        // Leak static test stacks cleanly for one-shot unit test verification.
+        let opp_s: &'static Mutex<Vec<UndoOp>> = Box::leak(Box::new(opp));
+        let retry_s: &'static Mutex<Vec<UndoOp>> = Box::leak(Box::new(retry));
+        let op = UndoOp::Transferred {
+            kind: Transfer::Move,
+            pairs: vec![
+                (PathBuf::from(r"C:\a\1.txt"), PathBuf::from(r"C:\b\1.txt")),
+                (PathBuf::from(r"C:\c\2.txt"), PathBuf::from(r"C:\d\2.txt")),
+            ],
+        };
+        let agg = GroupOutcomeAggregator::new(2, op, opp_s, retry_s);
+        GroupOutcomeAggregator::finish_one(&agg, true);
+        assert!(opp_s.lock().is_empty() && retry_s.lock().is_empty());
+        GroupOutcomeAggregator::finish_one(&agg, false);
+        assert!(
+            opp_s.lock().is_empty(),
+            "partial failure must NEVER push bogus Redo"
+        );
+        assert_eq!(
+            retry_s.lock().len(),
+            1,
+            "partial failure must preserve retryable state"
+        );
+    }
+
+    #[test]
+    fn a08_v3_exact_ownership_no_permanent_fallback_cancel_lock_and_large_batch() {
+        let root = std::env::temp_dir().join(format!("rf-a08-v3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("dst");
+        let bin = root.join("syn_bin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+
+        let make_art = |p: &Path, overwrote: bool| -> rf_win::fileops::CommittedCopyArtifact {
+            let mut f = std::fs::File::open(p).unwrap();
+            rf_win::fileops::capture_file_artifact_from_handle(
+                42,
+                root.join("src"),
+                p.to_path_buf(),
+                &mut f,
+                None,
+                overwrote,
+            )
+            .unwrap()
+        };
+
+        let owned = dir.join("owned.txt");
+        let overwritten = dir.join("overwritten.txt");
+        let locked = dir.join("locked.txt");
+        let same_size_mtime = dir.join("same_size_mtime.txt");
+        let unrelated_added = dir.join("user_concurrent.txt");
+        let replaced = dir.join("replaced.txt");
+        for (p, b) in [
+            (&owned, b"OWNED-DATA" as &[u8]),
+            (&overwritten, b"OVERWRITTEN"),
+            (&locked, b"LOCKED-FILE"),
+            (&same_size_mtime, b"ABCDEFGH"),
+            (&unrelated_added, b"USER-WORK-NEVER-TOUCH"),
+            (&replaced, b"ORIGINAL-BYTES"),
+        ] {
+            std::fs::write(p, b).unwrap();
+        }
+        let dir_id = rf_win::fastdelete::dir_identity(&dir).unwrap();
+        let artifacts = vec![
+            make_art(&owned, false),
+            make_art(&overwritten, true),
+            make_art(&locked, false),
+            make_art(&same_size_mtime, false),
+            make_art(&replaced, false),
+            // Pre-existing directory is NOT included in artifacts; only `owned_dir` below is.
+            rf_win::fileops::CommittedCopyArtifact::CreatedDir {
+                op_id: 42,
+                dst: dir.clone(),
+                volume_serial: dir_id.0,
+                file_index_high: dir_id.1,
+                file_index_low: dir_id.2,
+            },
+        ];
+        let stamps = stamps_from_artifacts(&artifacts);
+
+        // Mutate same_size_mtime preserving original mtime!
+        {
+            let mtime = std::fs::metadata(&same_size_mtime)
+                .unwrap()
+                .modified()
+                .unwrap();
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&same_size_mtime)
+                .unwrap();
+            use std::io::Write;
+            (&f).write_all(b"ABCDEFGI").unwrap();
+            let _ = f.set_modified(mtime);
+        }
+        // Replace `replaced.txt` with new inode having identical bytes.
+        std::fs::remove_file(&replaced).unwrap();
+        std::fs::write(&replaced, b"ORIGINAL-BYTES").unwrap();
+
+        // Hold exclusive lock on `locked.txt`.
+        use std::os::windows::fs::OpenOptionsExt;
+        let _lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&locked)
+            .unwrap();
+
+        let bin_clone = bin.clone();
+        let cancel = AtomicBool::new(false);
+        let (recycled, preserved, retryable, was_cancelled) =
+            execute_verified_copy_undo(&stamps, &cancel, Some(&move |spec| {
+                rf_win::fastrecycle::recycle_verified_file_to_bin_dir(spec, &bin_clone, false)
+            }));
+        drop(_lock);
+
+        assert!(!was_cancelled);
+        assert_eq!(recycled, 1, "only untouched owned.txt should recycle");
+        assert!(!owned.exists());
+        assert!(unrelated_added.is_file(), "unrelated concurrent file untouched");
+        assert!(overwritten.is_file(), "overwritten target preserved");
+        assert!(locked.is_file(), "locked file preserved");
+        assert!(same_size_mtime.is_file(), "same-size mtime-preserved edit kept");
+        assert!(replaced.is_file(), "replaced inode kept");
+        assert!(dir.is_dir(), "non-empty dir preserved atomically");
+        assert!(
+            retryable.iter().any(|s| s.dst == locked),
+            "locked failure must remain retryable"
+        );
+        assert!(preserved.len() >= 4, "{preserved:?}");
+
+        // Recycle operation failure -> ZERO permanent deletion fallback!
+        let fail_file = dir.join("fail_recycle.txt");
+        std::fs::write(&fail_file, b"MUST-SURVIVE").unwrap();
+        let fail_stamps = stamps_from_artifacts(&[make_art(&fail_file, false)]);
+        let (r2, p2, retry2, _) = execute_verified_copy_undo(
+            &fail_stamps,
+            &AtomicBool::new(false),
+            Some(&|spec| rf_win::fastrecycle::VerifiedRecycleOutcome::FailedNoFallback {
+                path: spec.dst.clone(),
+                reason: "simulated bin failure".into(),
+            }),
+        );
+        assert_eq!(r2, 0);
+        assert_eq!(p2.len(), 1);
+        assert_eq!(retry2.len(), 1);
+        assert!(fail_file.is_file(), "failed recycle MUST NEVER permanently delete");
+
+        // Cancellation stops immediately and keeps remaining stamps retryable.
+        let c1 = dir.join("c1.txt");
+        let c2 = dir.join("c2.txt");
+        std::fs::write(&c1, b"1").unwrap();
+        std::fs::write(&c2, b"2").unwrap();
+        let cstamps = stamps_from_artifacts(&[make_art(&c1, false), make_art(&c2, false)]);
+        let (rc, _, retryc, canc) =
+            execute_verified_copy_undo(&cstamps, &AtomicBool::new(true), None);
+        assert!(canc && rc == 0 && retryc.len() == 2);
+        assert!(c1.is_file() && c2.is_file());
+
+        // Large synthetic batch (520 files) verifies exact handle-bound ownership.
+        let big = root.join("big");
+        std::fs::create_dir_all(&big).unwrap();
+        let mut big_arts = Vec::with_capacity(520);
+        for i in 0..520usize {
+            let p = big.join(format!("f{i:04}.dat"));
+            std::fs::write(&p, format!("payload-{i}")).unwrap();
+            big_arts.push(make_art(&p, false));
+        }
+        let user_extra = big.join("extra_user_file.dat");
+        std::fs::write(&user_extra, b"EXTRA").unwrap();
+        let big_stamps = stamps_from_artifacts(&big_arts);
+        let bin2 = bin.clone();
+        let (rbig, pbig, _, _) = execute_verified_copy_undo(
+            &big_stamps,
+            &AtomicBool::new(false),
+            Some(&move |spec| {
+                rf_win::fastrecycle::recycle_verified_file_to_bin_dir(spec, &bin2, false)
+            }),
+        );
+        assert_eq!(rbig, 520, "all 520 owned files recycled: {pbig:?}");
+        assert!(user_extra.is_file(), "extra user file untouched in large batch");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

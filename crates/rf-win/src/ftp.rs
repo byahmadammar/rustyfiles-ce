@@ -953,3 +953,261 @@ mod tests {
         let _ = std::fs::remove_file(dest);
     }
 }
+
+#[cfg(test)]
+mod a04_loopback_ftp_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Mutex};
+
+    /// Minimal deterministic RFC 959 loopback FTP server supporting PASSIVE uploads/downloads,
+    /// MLSD/LIST, RNFR/RNTO (strict non-clobbering), DELE, and zero-network `127.0.0.1` testing.
+    fn spawn_loopback_ftp(
+        initial_files: Vec<(String, Vec<u8>)>,
+        inject_race_on_rnto: Option<(String, Vec<u8>)>,
+    ) -> (u16, Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>, std::thread::JoinHandle<()>) {
+        let store: Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>> =
+            Arc::new(Mutex::new(initial_files.into_iter().collect()));
+        let store_ret = store.clone();
+        let ctrl = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = ctrl.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            for conn in ctrl.incoming().take(12) {
+                let Ok(mut stream) = conn else { break };
+                let st = store.clone();
+                let race = inject_race_on_rnto.clone();
+                std::thread::spawn(move || {
+                    let _ = stream.write_all(b"220 RF-Loopback-FTP Ready\r\n");
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut pasv_listener: Option<TcpListener> = None;
+                    let mut rnfr_name: Option<String> = None;
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            break;
+                        }
+                        let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+                        let (cmd, arg) = match trimmed.split_once(' ') {
+                            Some((c, a)) => (c.to_ascii_uppercase(), a.trim()),
+                            None => (trimmed.to_ascii_uppercase(), ""),
+                        };
+                        match cmd.as_str() {
+                            "USER" => {
+                                let _ = stream.write_all(b"331 OK\r\n");
+                            }
+                            "PASS" => {
+                                let _ = stream.write_all(b"230 Logged in\r\n");
+                            }
+                            "SYST" => {
+                                let _ = stream.write_all(b"215 UNIX Type: L8\r\n");
+                            }
+                            "TYPE" => {
+                                let _ = stream.write_all(b"200 Type set\r\n");
+                            }
+                            "PWD" | "XPWD" => {
+                                let _ = stream.write_all(b"257 \"/\" is current\r\n");
+                            }
+                            "CWD" | "NOOP" => {
+                                let _ = stream.write_all(b"250 OK\r\n");
+                            }
+                            "PASV" => {
+                                let l = TcpListener::bind("127.0.0.1:0").unwrap();
+                                let p = l.local_addr().unwrap().port();
+                                let resp = format!(
+                                    "227 Entering Passive Mode (127,0,0,1,{},{}).\r\n",
+                                    p / 256,
+                                    p % 256
+                                );
+                                pasv_listener = Some(l);
+                                let _ = stream.write_all(resp.as_bytes());
+                            }
+                            "LIST" | "NLST" => {
+                                let Some(l) = pasv_listener.take() else {
+                                    let _ = stream.write_all(b"425 No PASV\r\n");
+                                    continue;
+                                };
+                                let _ = stream.write_all(b"150 Listing\r\n");
+                                if let Ok((mut data, _)) = l.accept() {
+                                    let map = st.lock().unwrap();
+                                    for (name, bytes) in map.iter() {
+                                        let row = format!(
+                                            "-rw-r--r-- 1 u g {:>10} Jan 01 12:00 {name}\r\n",
+                                            bytes.len()
+                                        );
+                                        let _ = data.write_all(row.as_bytes());
+                                    }
+                                    drop(data);
+                                }
+                                let _ = stream.write_all(b"226 Done\r\n");
+                            }
+                            "STOR" => {
+                                let Some(l) = pasv_listener.take() else {
+                                    let _ = stream.write_all(b"425 No PASV\r\n");
+                                    continue;
+                                };
+                                let key = arg.trim_start_matches('/').to_string();
+                                let _ = stream.write_all(b"150 Ready\r\n");
+                                if let Ok((mut data, _)) = l.accept() {
+                                    let mut buf = Vec::new();
+                                    let _ = data.read_to_end(&mut buf);
+                                    st.lock().unwrap().insert(key, buf);
+                                }
+                                let _ = stream.write_all(b"226 Stored\r\n");
+                            }
+                            "RETR" => {
+                                let Some(l) = pasv_listener.take() else {
+                                    let _ = stream.write_all(b"425 No PASV\r\n");
+                                    continue;
+                                };
+                                let key = arg.trim_start_matches('/');
+                                let found = st.lock().unwrap().get(key).cloned();
+                                let Some(bytes) = found else {
+                                    let _ = stream.write_all(b"550 Not found\r\n");
+                                    continue;
+                                };
+                                let _ = stream.write_all(b"150 Sending\r\n");
+                                if let Ok((mut data, _)) = l.accept() {
+                                    let _ = data.write_all(&bytes);
+                                }
+                                let _ = stream.write_all(b"226 Sent\r\n");
+                            }
+                            "RNFR" => {
+                                rnfr_name = Some(arg.trim_start_matches('/').to_string());
+                                let _ = stream.write_all(b"350 Ready for RNTO\r\n");
+                            }
+                            "RNTO" => {
+                                let dst = arg.trim_start_matches('/').to_string();
+                                if let Some((ref rname, ref rbytes)) = race
+                                    && *rname == dst
+                                {
+                                    st.lock().unwrap().entry(dst.clone()).or_insert_with(|| rbytes.clone());
+                                }
+                                let mut map = st.lock().unwrap();
+                                if map.contains_key(&dst) {
+                                    let _ = stream.write_all(b"550 Target already exists\r\n");
+                                } else if let Some(src) = rnfr_name.take()
+                                    && let Some(data) = map.remove(&src)
+                                {
+                                    map.insert(dst, data);
+                                    let _ = stream.write_all(b"250 Renamed\r\n");
+                                } else {
+                                    let _ = stream.write_all(b"550 RNFR missing\r\n");
+                                }
+                            }
+                            "DELE" => {
+                                let key = arg.trim_start_matches('/');
+                                st.lock().unwrap().remove(key);
+                                let _ = stream.write_all(b"250 Deleted\r\n");
+                            }
+                            "QUIT" => {
+                                let _ = stream.write_all(b"221 Bye\r\n");
+                                break;
+                            }
+                            _ => {
+                                let _ = stream.write_all(b"502 Unsupported\r\n");
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        (port, store_ret, handle)
+    }
+
+    #[test]
+    fn a04_v3_loopback_ftp_streams_without_temp_rejects_existing_and_races() {
+        let local_root = std::env::temp_dir().join(format!("rf-a04-ftp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&local_root);
+        std::fs::create_dir_all(&local_root).unwrap();
+        let src = local_root.join("upload_me.bin");
+        let payload = b"STREAMED-OVER-WININET-ZERO-TEMP-1234567890".repeat(64);
+        std::fs::write(&src, &payload).unwrap();
+
+        let (port, store, _srv) = spawn_loopback_ftp(
+            vec![("existing.bin".into(), b"KEEP-EXISTING".to_vec())],
+            Some(("raced.bin".into(), b"RACER-CONTENT".to_vec())),
+        );
+        let temp_before: std::collections::HashSet<_> = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .filter(|n| n.to_string_lossy().starts_with("rf-ftp-"))
+            .collect();
+
+        // 1. Existing remote target rejected without overwriting.
+        let mut f = std::fs::File::open(&src).unwrap();
+        let err_exist = upload_file_handle_hashed(
+            &mut f,
+            &format!("ftp://u:p@127.0.0.1:{port}/existing.bin"),
+        )
+        .unwrap_err();
+        assert_eq!(err_exist.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(store.lock().unwrap()["existing.bin"], b"KEEP-EXISTING");
+
+        // 2. RejectUnguaranteedAutomatic refuses plain FTP publication preserving local source.
+        let err_policy = upload_file_handle_hashed_with_policy(
+            &mut f,
+            &format!("ftp://u:p@127.0.0.1:{port}/policy_test.bin"),
+            None,
+            FtpPublishPolicy::RejectUnguaranteedAutomatic,
+        )
+        .unwrap_err();
+        assert_eq!(err_policy.kind(), std::io::ErrorKind::Unsupported);
+        assert!(!store.lock().unwrap().contains_key("policy_test.bin"));
+
+        // 3. Target appearing during RNTO fails safely and cleans up staging file.
+        let err_race = upload_file_handle_hashed(
+            &mut f,
+            &format!("ftp://u:p@127.0.0.1:{port}/raced.bin"),
+        )
+        .unwrap_err();
+        assert!(!err_race.to_string().is_empty());
+        assert_eq!(store.lock().unwrap()["raced.bin"], b"RACER-CONTENT");
+        assert!(
+            !store.lock().unwrap().keys().any(|k| k.contains(".rfstage-")),
+            "staging file must be cleaned up on race failure"
+        );
+
+        // 4. Clean streamed upload + readback SHA-256 verification leaves ZERO `rf-ftp-*` in %TEMP%!
+        let (digest, len) = upload_file_handle_hashed(
+            &mut f,
+            &format!("ftp://u:p@127.0.0.1:{port}/clean.bin"),
+        )
+        .unwrap();
+        assert_eq!(len, payload.len() as u64);
+        let remote_digest =
+            remote_file_sha256(&format!("ftp://u:p@127.0.0.1:{port}/clean.bin"), 1 << 20)
+                .unwrap()
+                .unwrap();
+        assert_eq!(remote_digest, digest);
+
+        // 5. Cancelled transfer aborts cleanly before publishing.
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        let err_cancel = upload_file_handle_hashed_with_policy(
+            &mut f,
+            &format!("ftp://u:p@127.0.0.1:{port}/cancelled.bin"),
+            Some(&cancel),
+            FtpPublishPolicy::StageAndNonClobberRename,
+        )
+        .unwrap_err();
+        assert_eq!(err_cancel.kind(), std::io::ErrorKind::Interrupted);
+        assert!(!store.lock().unwrap().contains_key("cancelled.bin"));
+
+        let temp_after: std::collections::HashSet<_> = std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .filter(|n| n.to_string_lossy().starts_with("rf-ftp-"))
+            .collect();
+        assert_eq!(
+            temp_before, temp_after,
+            "streamed FTP upload & verify MUST leave ZERO rf-ftp-* files in %TEMP%"
+        );
+
+        // Close listener cleanly.
+        let _ = TcpStream::connect(("127.0.0.1", port));
+        let _ = std::fs::remove_dir_all(&local_root);
+    }
+}

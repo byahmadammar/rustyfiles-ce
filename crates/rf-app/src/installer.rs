@@ -2846,4 +2846,59 @@ mod waiting_tests {
             );
         }
     }
+
+    #[test]
+    fn a15_v3_ce_beta_normalization_leading_zeros_and_offline_feed_json() {
+        use super::{
+            CE_APP_VERSION, CeSemVer, evaluate_ce_release_tag, evaluate_ce_releases_feed_json,
+        };
+        assert_eq!(CE_APP_VERSION, "1.3.0-ce.2");
+
+        let v1 = CeSemVer::parse("1.3.0-ce.1").unwrap();
+        let v2 = CeSemVer::parse("1.3.0-ce.2").unwrap();
+        let v2_tag = CeSemVer::parse("ce-1.3.0-beta.2").unwrap();
+        let v3 = CeSemVer::parse("1.3.0-ce.3").unwrap();
+        let stable = CeSemVer::parse("1.3.0").unwrap();
+        assert_eq!(v2, v2_tag, "ce-1.3.0-beta.2 must equal 1.3.0-ce.2");
+        assert!(v1 < v2 && v2 < v3 && v3 < stable);
+
+        assert!(evaluate_ce_release_tag("1.3.0-ce.2", "ce-1.3.0-beta.2", true).unwrap() == false);
+        assert!(evaluate_ce_release_tag("1.3.0-ce.2", "ce-1.3.0-beta.3", true).unwrap());
+        assert!(!evaluate_ce_release_tag("1.3.0-ce.2", "ce-1.3.0-beta.3", false).unwrap());
+        assert!(evaluate_ce_release_tag("1.3.0-ce.2", "ce-1.3.0", false).unwrap());
+
+        for bad in [
+            "01.3.0",
+            "1.03.0",
+            "1.3.00",
+            "1.3.0-ce.01",
+            "ce-1.3.0-beta.02",
+            "vv1.3.0",
+            "ce-1.3.0-beta.abc..1",
+        ] {
+            assert!(CeSemVer::parse(bad).is_err(), "must reject {bad:?}");
+        }
+
+        // Offline GitHub API JSON array fixture: draft ignored, prerelease filtered by channel.
+        let feed_array = r#"[
+            {"tag_name":"ce-1.3.0-beta.9","draft":true,"prerelease":true,"html_url":"https://github.com/byahmadammar/rustyfiles-ce/releases/tag/ce-1.3.0-beta.9"},
+            {"tag_name":"ce-1.3.0-beta.3","draft":false,"prerelease":true,"html_url":"https://github.com/byahmadammar/rustyfiles-ce/releases/tag/ce-1.3.0-beta.3"},
+            {"tag_name":"ce-1.3.0-beta.2","draft":false,"prerelease":true,"html_url":"https://github.com/byahmadammar/rustyfiles-ce/releases/tag/ce-1.3.0-beta.2"},
+            {"tag_name":"ce-1.2.9","draft":false,"prerelease":false,"html_url":"https://github.com/byahmadammar/rustyfiles-ce/releases/tag/ce-1.2.9"}
+        ]"#;
+        let beta = evaluate_ce_releases_feed_json(feed_array, "1.3.0-ce.2", true).unwrap();
+        assert_eq!(beta.latest_tag, "ce-1.3.0-beta.3");
+        assert!(beta.is_newer);
+
+        let stable_ch = evaluate_ce_releases_feed_json(feed_array, "1.3.0-ce.2", false).unwrap();
+        assert_eq!(stable_ch.latest_tag, "ce-1.2.9");
+        assert!(!stable_ch.is_newer);
+
+        // Single release object fixture
+        let single_obj = r#"{"tag_name":"ce-1.3.0","draft":false,"prerelease":false,"html_url":"https://evil.example/fake"}"#;
+        let rel = evaluate_ce_releases_feed_json(single_obj, "1.3.0-ce.2", false).unwrap();
+        assert_eq!(rel.latest_tag, "ce-1.3.0");
+        assert!(rel.is_newer);
+        assert_eq!(rel.release_url, super::CE_RELEASES_PAGE_URL);
+    }
 }

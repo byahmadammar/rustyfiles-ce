@@ -530,4 +530,55 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{CORRUPT-DATA}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a11_v3_locked_bookmarks_preserved_and_recovered_after_unlock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("rf-bookmarks-a11-v3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bookmarks.json");
+        let original = vec![Bookmark::Link {
+            name: "مشاريع".into(),
+            target: r"C:\Projects".into(),
+        }];
+        super::save_to(&path, &original).unwrap();
+        let original_bytes = std::fs::read(&path).unwrap();
+
+        // Hold exclusive lock (share_mode = 0) simulating transient sharing violation.
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+
+        // Unreadable existing file must NOT be treated as empty or backed up as corrupt,
+        // and save_to must refuse to overwrite unknown existing data.
+        let loaded_locked = super::load_from(&path);
+        assert!(loaded_locked.is_empty());
+        assert!(
+            super::save_to(&path, &[]).is_err(),
+            "save_to must refuse overwriting unreadable locked bookmarks.json"
+        );
+        let corrupt_backups: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".bozuk-"))
+            .collect();
+        assert!(
+            corrupt_backups.is_empty(),
+            "sharing violation must never be backed up as corrupt JSON"
+        );
+
+        // Once lock is released, reload recovers the exact original bookmarks cleanly!
+        drop(lock);
+        assert_eq!(std::fs::read(&path).unwrap(), original_bytes);
+        let recovered = super::load_from(&path);
+        assert_eq!(recovered, original);
+        // Subsequent save succeeds after clean recovery.
+        super::save_to(&path, &original).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

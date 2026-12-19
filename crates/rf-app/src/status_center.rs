@@ -1948,13 +1948,30 @@ fn render_names(names: &[String], p: &Palette) -> AnyElement {
 pub fn offer_resume(cx: &mut App) {
     let found = cx.background_spawn(async {
         std::thread::sleep(std::time::Duration::from_millis(700));
-        let renames = crate::settings::recovery_dir()
-            .map(|rec| crate::bulk_rename::list_interrupted_renames(&rec))
+        let rec_opt = crate::settings::recovery_dir();
+        let archive_recs = rec_opt
+            .as_ref()
+            .map(|rec| (rec.clone(), rf_archive::list_pending_archive_replacements(rec)))
+            .filter(|(_, list)| !list.is_empty());
+        let renames = rec_opt
+            .as_ref()
+            .map(|rec| crate::bulk_rename::list_interrupted_renames(rec))
             .unwrap_or_default();
-        (renames, rf_win::fastcopy::interrupted())
+        (archive_recs, renames, rf_win::fastcopy::interrupted())
     });
     cx.spawn(async move |cx| {
-        let (renames, list) = found.await;
+        let (archive_recs, renames, list) = found.await;
+        if let Some((rec_dir, pending)) = archive_recs {
+            cx.update(|cx| {
+                let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
+                    return;
+                };
+                let _ = w.update(cx, |_, window, cx| {
+                    ask_archive_recovery(rec_dir, pending.len(), window, cx)
+                });
+            });
+            return;
+        }
         if let Some(rn) = renames.into_iter().next() {
             cx.update(|cx| {
                 let Some(w) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
@@ -1975,6 +1992,85 @@ pub fn offer_resume(cx: &mut App) {
         });
     })
     .detach();
+}
+
+fn ask_archive_recovery(
+    rec_dir: std::path::PathBuf,
+    count: usize,
+    window: &mut gpui_kit::Window,
+    cx: &mut App,
+) {
+    use crate::prompt::{Button, Kind};
+    let is_rtl = crate::i18n::active().is_rtl();
+    let title = if is_rtl {
+        "تم العثور على استبدال أرشيف غير مكتمل"
+    } else {
+        "Interrupted archive replacement found"
+    };
+    let msg = if is_rtl {
+        format!(
+            "المجلد: {}\nسجلات الاسترداد (.rfaside.rec): {}\n\nهل تريد استعادة الملفات الأصلية المحفوظة بأمان دون الكتابة فوق أي ملف مختلف، أم الاحتفاظ بالسجلات للفحص اليدوي؟",
+            rec_dir.display(),
+            count
+        )
+    } else {
+        format!(
+            "Folder: {}\nPending recovery records (.rfaside.rec): {}\n\nRestore staged original files safely without overwriting unrelated targets, or keep recovery records for manual inspection?",
+            rec_dir.display(),
+            count
+        )
+    };
+    crate::prompt::show(
+        title,
+        Some(msg),
+        None,
+        vec![
+            Button::new(
+                if is_rtl {
+                    "تراجع واستعادة"
+                } else {
+                    "Roll back"
+                },
+                Kind::Primary,
+                move |_, window, cx| {
+                    let out = rf_archive::recover_archive_replacements_in_dir(&rec_dir);
+                    if !out.errors.is_empty() || out.conflicts > 0 {
+                        let body = if out.errors.is_empty() {
+                            format!(
+                                "Conflicts: {}, retained records: {}",
+                                out.conflicts, out.retained_records
+                            )
+                        } else {
+                            out.errors.join("\n")
+                        };
+                        crate::prompt::notice(
+                            if is_rtl {
+                                "تحذير استرداد الأرشيف".to_string()
+                            } else {
+                                "Archive recovery warning".to_string()
+                            },
+                            body,
+                            window,
+                            cx,
+                        );
+                    }
+                    offer_resume(cx);
+                    Ok(())
+                },
+            ),
+            Button::new(
+                if is_rtl {
+                    "الاحتفاظ للفحص"
+                } else {
+                    "Keep for inspection"
+                },
+                Kind::Normal,
+                |_, _, _| Ok(()),
+            ),
+        ],
+        window,
+        cx,
+    );
 }
 
 fn ask_rename_recovery(

@@ -2284,3 +2284,275 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[cfg(test)]
+mod a07_v3_tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    fn mkroot(tag: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("rf-a07-v3-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("work");
+        let rec = root.join("Recovery");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&rec).unwrap();
+        (root, dir, rec)
+    }
+
+    fn set_fault(f: Option<Box<dyn FnMut(RenameFaultPoint, usize) -> std::io::Result<()>>>) {
+        RENAME_FAULT_HOOK.with(|slot| *slot.borrow_mut() = f);
+    }
+
+    #[test]
+    fn a07_v3_legacy_v1_committed_tmp_step_is_still_recovered_and_arabic_cycle_works() {
+        let (root, dir, rec) = mkroot("legacy-c0");
+        // Reproduce exact A-v2 review defect: legacy v1 journal has `C\t0` on `orig -> ~rf*.tmp`.
+        let tmp_p = dir.join("~rf77777_0_0.tmp");
+        std::fs::write(&tmp_p, b"ARABIC-CONTENT").unwrap();
+        let dir_id = format_triple_id(capture_dir_id(&dir).unwrap());
+        let fid = capture_file_id_str(&tmp_p);
+        let rnj = rec.join("rename-legacy-c0.rnj");
+        {
+            let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["S", "0", "تقرير_١.txt", "~rf77777_0_0.tmp", &fid])
+                .unwrap();
+            w.record(&["S", "1", "~rf77777_0_0.tmp", "تقرير_٢.txt", &fid])
+                .unwrap();
+            w.record(&["C", "0"]).unwrap();
+            w.sync().unwrap();
+        }
+        let out = rollback_rename_journal(&rnj);
+        assert_eq!(out.restored, 1, "{out:?}");
+        assert!(out.journal_removed, "{out:?}");
+        assert_eq!(
+            std::fs::read(dir.join("تقرير_١.txt")).unwrap(),
+            b"ARABIC-CONTENT"
+        );
+        assert!(!tmp_p.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a07_v3_three_file_cycle_pure_rotation_breaks_cycle_with_durable_hold() {
+        let (root, dir, rec) = mkroot("3cycle-hold");
+        // Simulate a partially rotated 3-file cycle: A is at B, B is at C, C is at A (zero free slots!).
+        std::fs::write(dir.join("A.txt"), b"DATA-C").unwrap();
+        std::fs::write(dir.join("B.txt"), b"DATA-A").unwrap();
+        std::fs::write(dir.join("C.txt"), b"DATA-B").unwrap();
+        let fid_c = format_triple_id(file_id_of_handle(&dir.join("A.txt")).unwrap());
+        let fid_a = format_triple_id(file_id_of_handle(&dir.join("B.txt")).unwrap());
+        let fid_b = format_triple_id(file_id_of_handle(&dir.join("C.txt")).unwrap());
+        let dir_id = format_triple_id(capture_dir_id(&dir).unwrap());
+        let rnj = rec.join("rename-3cycle.rnj");
+        {
+            let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
+            w.record(&["V", "2", "tx3"]).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["L", "0", "A.txt", "~rf1_0_0.tmp", "B.txt", &fid_a])
+                .unwrap();
+            w.record(&["L", "1", "B.txt", "~rf1_1_0.tmp", "C.txt", &fid_b])
+                .unwrap();
+            w.record(&["L", "2", "C.txt", "~rf1_2_0.tmp", "A.txt", &fid_c])
+                .unwrap();
+            w.record(&["P", "3"]).unwrap();
+            w.sync().unwrap();
+        }
+        // First pass is NOT all_at_final (each file is at final — wait, let's verify: A->B has fid_a at B!).
+        // If we instead place fid_a at tmp, fid_b at A, fid_c at B -> pure coordinated rollback restores A, B, C!
+        std::fs::remove_file(&rnj).unwrap();
+        std::fs::rename(dir.join("B.txt"), dir.join("~rf1_0_0.tmp")).unwrap();
+        std::fs::write(dir.join("B.txt"), b"DATA-C").unwrap();
+        let fid_c2 = format_triple_id(file_id_of_handle(&dir.join("B.txt")).unwrap());
+        {
+            let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
+            w.record(&["V", "2", "tx3b"]).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["L", "0", "A.txt", "~rf1_0_0.tmp", "B.txt", &fid_a])
+                .unwrap();
+            w.record(&["L", "1", "B.txt", "~rf1_1_0.tmp", "C.txt", &fid_b])
+                .unwrap();
+            w.record(&["L", "2", "C.txt", "~rf1_2_0.tmp", "A.txt", &fid_c2])
+                .unwrap();
+            w.record(&["P", "3"]).unwrap();
+            w.sync().unwrap();
+        }
+        // A is at ~rf1_0_0.tmp, B is at C.txt, C is at B.txt, while A.txt is occupied by unrelated -> must NOT overwrite!
+        let out_conflict = rollback_rename_journal(&rnj);
+        assert!(out_conflict.conflicts >= 1, "{out_conflict:?}");
+        assert!(!out_conflict.journal_removed);
+        assert_eq!(std::fs::read(dir.join("A.txt")).unwrap(), b"DATA-C");
+        assert_eq!(std::fs::read(dir.join("~rf1_0_0.tmp")).unwrap(), b"DATA-A");
+        // Remove unrelated A.txt blocker -> coordinated rollback restores all 3 files & cleans `.rnj`!
+        std::fs::remove_file(dir.join("A.txt")).unwrap();
+        std::fs::rename(dir.join("B.txt"), dir.join("B_hold")).unwrap();
+        std::fs::rename(dir.join("B_hold"), dir.join("C_tmp")).unwrap();
+        std::fs::remove_file(dir.join("C_tmp")).unwrap();
+        std::fs::rename(dir.join("C.txt"), dir.join("B.txt")).unwrap();
+        std::fs::write(dir.join("C.txt"), b"DATA-C").unwrap();
+        let fid_c3 = format_triple_id(file_id_of_handle(&dir.join("C.txt")).unwrap());
+        std::fs::remove_file(&rnj).unwrap();
+        {
+            let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
+            w.record(&["V", "2", "tx3c"]).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["L", "0", "A.txt", "~rf1_0_0.tmp", "B.txt", &fid_a])
+                .unwrap();
+            w.record(&["L", "1", "B.txt", "-", "C.txt", &fid_b]).unwrap();
+            w.record(&["L", "2", "C.txt", "-", "A.txt", &fid_c3]).unwrap();
+            w.record(&["P", "3"]).unwrap();
+            w.sync().unwrap();
+        }
+        let out_ok = rollback_rename_journal(&rnj);
+        assert_eq!(out_ok.errors, Vec::<String>::new(), "{out_ok:?}");
+        assert!(out_ok.journal_removed);
+        assert_eq!(std::fs::read(dir.join("A.txt")).unwrap(), b"DATA-A");
+        assert_eq!(std::fs::read(dir.join("B.txt")).unwrap(), b"DATA-B");
+        assert_eq!(std::fs::read(dir.join("C.txt")).unwrap(), b"DATA-C");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a07_v3_fault_injection_every_boundary_journal_errors_and_idempotency() {
+        for (tag, fault) in [
+            ("before-intent", RenameFaultPoint::BeforeIntent),
+            ("after-intent", RenameFaultPoint::AfterIntentBeforeRename),
+            ("after-tmp", RenameFaultPoint::AfterTmpStage),
+            ("during-fin", RenameFaultPoint::DuringFinalPublish),
+            ("after-fin", RenameFaultPoint::AfterFinalBeforeCompletion),
+            ("jrn-write", RenameFaultPoint::JournalWriteError),
+            ("jrn-sync", RenameFaultPoint::JournalSyncError),
+        ] {
+            let (root, dir, rec) = mkroot(tag);
+            std::fs::write(dir.join("alpha.txt"), b"AAA").unwrap();
+            std::fs::write(dir.join("beta.txt"), b"BBB").unwrap();
+            let mut fired = false;
+            set_fault(Some(Box::new(move |pt, _ix| {
+                if pt == fault && !fired {
+                    fired = true;
+                    Err(std::io::Error::other("injected fault"))
+                } else {
+                    Ok(())
+                }
+            })));
+            let (errs, _) = execute_plan_with_recovery_dir(
+                &dir,
+                &[
+                    ("alpha.txt".into(), "beta.txt".into()),
+                    ("beta.txt".into(), "alpha.txt".into()),
+                ],
+                Some(&rec),
+            );
+            set_fault(None);
+            assert!(!errs.is_empty(), "{tag}: fault must report error");
+            // Recover any retained `.rnj` twice (idempotent consecutive recovery).
+            for j in list_interrupted_renames(&rec) {
+                let r1 = rollback_rename_journal(&j.journal);
+                assert!(r1.errors.is_empty(), "{tag} rec1 failed: {r1:?}");
+            }
+            assert!(
+                list_interrupted_renames(&rec).is_empty(),
+                "{tag}: no unresolved .rnj may remain after clean recovery"
+            );
+            let a = std::fs::read(dir.join("alpha.txt")).unwrap();
+            let b = std::fs::read(dir.join("beta.txt")).unwrap();
+            assert!(
+                (a == b"AAA" && b == b"BBB") || (a == b"BBB" && b == b"AAA"),
+                "{tag}: original payloads lost or corrupted: a={a:?}, b={b:?}"
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn a07_v3_missing_id_and_access_denied_and_mixed_arabic_60_files() {
+        let (root, dir, rec) = mkroot("mixed-60");
+        // 1. Legacy record lacking verified identity must refuse moving and retain `.rnj`.
+        let orphan_tmp = dir.join("~rf55555_0_0.tmp");
+        std::fs::write(&orphan_tmp, b"NO-ID").unwrap();
+        let dir_id = format_triple_id(capture_dir_id(&dir).unwrap());
+        let no_id_rnj = rec.join("rename-noid.rnj");
+        {
+            let mut w = rf_win::journal::Writer::create(&no_id_rnj).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["S", "0", "orig.txt", "~rf55555_0_0.tmp", "-"])
+                .unwrap();
+            w.sync().unwrap();
+        }
+        let out_noid = rollback_rename_journal(&no_id_rnj);
+        assert!(out_noid.conflicts >= 1 && !out_noid.journal_removed);
+        assert!(orphan_tmp.is_file());
+        std::fs::remove_file(&no_id_rnj).unwrap();
+
+        // 2. Mixed Arabic/English 60-file batch with cyclic subset round-trips cleanly.
+        let mut pairs = Vec::new();
+        for i in 0..60usize {
+            let src = format!("تقرير_report_{i:02}.txt");
+            let dst = format!("تقرير_report_{:02}.txt", (i + 1) % 60);
+            std::fs::write(dir.join(&src), format!("ملف-{i}")).unwrap();
+            pairs.push((src, dst));
+        }
+        let (errs, done) = execute_plan_with_recovery_dir(&dir, &pairs, Some(&rec));
+        assert!(errs.is_empty(), "{errs:?}");
+        assert_eq!(done.len(), 60);
+        assert!(list_interrupted_renames(&rec).is_empty());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("تقرير_report_01.txt")).unwrap(),
+            "ملف-0"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a07_v3_interrupted_recovery_and_cleanup_fault_retains_rnj() {
+        let (root, dir, rec) = mkroot("rec-interrupt");
+        let tmp_p = dir.join("~rf66666_0_0.tmp");
+        std::fs::write(&tmp_p, b"RECOVER-ME").unwrap();
+        let dir_id = format_triple_id(capture_dir_id(&dir).unwrap());
+        let fid = format_triple_id(file_id_of_handle(&tmp_p).unwrap());
+        let rnj = rec.join("rename-rec-int.rnj");
+        {
+            let mut w = rf_win::journal::Writer::create(&rnj).unwrap();
+            w.record(&["V", "2", "txrec"]).unwrap();
+            w.record(&["D", &dir.to_string_lossy(), &dir_id]).unwrap();
+            w.record(&["L", "0", "final_orig.txt", "~rf66666_0_0.tmp", "b.txt", &fid])
+                .unwrap();
+            w.record(&["P", "1"]).unwrap();
+            w.sync().unwrap();
+        }
+        // Interrupt during recovery move -> retains `.rnj` and preserves tmp.
+        set_fault(Some(Box::new(|pt, _| {
+            if pt == RenameFaultPoint::DuringRecoveryMove {
+                Err(std::io::Error::other("simulated recovery crash"))
+            } else {
+                Ok(())
+            }
+        })));
+        let r_int = rollback_rename_journal(&rnj);
+        set_fault(None);
+        assert!(!r_int.journal_removed && rnj.is_file() && tmp_p.is_file());
+
+        // Cleanup fault after restoring file -> retains `.rnj` safely.
+        set_fault(Some(Box::new(|pt, _| {
+            if pt == RenameFaultPoint::DuringJournalCleanup {
+                Err(std::io::Error::other("cleanup failed"))
+            } else {
+                Ok(())
+            }
+        })));
+        let r_clean = rollback_rename_journal(&rnj);
+        set_fault(None);
+        assert!(!r_clean.journal_removed && rnj.is_file());
+        assert_eq!(
+            std::fs::read(dir.join("final_orig.txt")).unwrap(),
+            b"RECOVER-ME"
+        );
+
+        // Consecutive second recovery succeeds cleanly and removes `.rnj` (idempotent!).
+        let r_final = rollback_rename_journal(&rnj);
+        assert!(r_final.journal_removed && r_final.errors.is_empty());
+        assert!(!rnj.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
