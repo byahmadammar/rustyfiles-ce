@@ -40,17 +40,32 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Verifies that `slot` holds a complete, unmodified `RustyFilesCE` backup manifest and every
-/// referenced file matches its recorded byte length and SHA-256 hash.
+/// Verifies that `slot` holds a complete, unmodified `RustyFilesCE` backup manifest, contains NO
+/// foreign/untracked files, subdirectories, or reparse points, and every referenced file matches
+/// its recorded byte length and SHA-256 hash (A10).
 pub fn verify_snapshot(slot: &Path) -> Result<BackupManifest, String> {
+    let slot_meta = std::fs::symlink_metadata(slot)
+        .map_err(|e| format!("cannot stat snapshot dir '{}': {e}", slot.display()))?;
+    if !slot_meta.is_dir() || slot_meta.file_type().is_symlink() {
+        return Err("snapshot path is not a plain directory".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if (slot_meta.file_attributes() & 0x0400) != 0 {
+            return Err("snapshot directory is a reparse point".into());
+        }
+    }
     let mp = slot.join(MANIFEST_FILE);
     let raw =
         std::fs::read_to_string(&mp).map_err(|e| format!("missing/unreadable manifest: {e}"))?;
     let m: BackupManifest =
         serde_json::from_str(&raw).map_err(|e| format!("invalid manifest JSON: {e}"))?;
-    if m.app != APP_TAG || !m.complete || m.files.is_empty() {
-        return Err("manifest is not a complete RustyFilesCE snapshot".into());
+    if m.app != APP_TAG || m.schema_version != 1 || !m.complete || m.files.is_empty() {
+        return Err("manifest is not a complete RustyFilesCE v1 snapshot".into());
     }
+    let mut allowed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    allowed.insert(MANIFEST_FILE);
     for entry in &m.files {
         if !TRACKED_FILES.contains(&entry.name.as_str()) {
             return Err(format!(
@@ -58,29 +73,92 @@ pub fn verify_snapshot(slot: &Path) -> Result<BackupManifest, String> {
                 entry.name
             ));
         }
+        if !allowed.insert(entry.name.as_str()) {
+            return Err(format!(
+                "duplicate file entry in backup manifest: {}",
+                entry.name
+            ));
+        }
         let fp = slot.join(&entry.name);
+        let fmeta = std::fs::symlink_metadata(&fp)
+            .map_err(|e| format!("missing backup file '{}': {e}", entry.name))?;
+        if !fmeta.is_file() || fmeta.file_type().is_symlink() {
+            return Err(format!(
+                "backup entry '{}' is not a regular file",
+                entry.name
+            ));
+        }
         let bytes =
             std::fs::read(&fp).map_err(|e| format!("missing backup file '{}': {e}", entry.name))?;
         if bytes.len() as u64 != entry.bytes || sha256_hex(&bytes) != entry.sha256 {
             return Err(format!("backup integrity mismatch for '{}'", entry.name));
         }
     }
+    // Fail closed if ANY untracked/foreign file or subdirectory sits inside `slot`!
+    let rd = std::fs::read_dir(slot)
+        .map_err(|e| format!("cannot enumerate snapshot dir '{}': {e}", slot.display()))?;
+    for entry in rd {
+        let e = entry
+            .map_err(|e| format!("failed enumerating snapshot dir '{}': {e}", slot.display()))?;
+        let fname = e.file_name();
+        let Some(name_str) = fname.to_str() else {
+            return Err("snapshot contains non-UTF-8 foreign entry".into());
+        };
+        if !allowed.contains(name_str) {
+            return Err(format!(
+                "snapshot contains untracked/foreign entry '{name_str}'; preserved untouched"
+            ));
+        }
+        let emeta = std::fs::symlink_metadata(e.path())
+            .map_err(|err| format!("cannot stat snapshot entry '{name_str}': {err}"))?;
+        if !emeta.is_file() || emeta.file_type().is_symlink() {
+            return Err(format!(
+                "snapshot entry '{name_str}' is not a regular file; preserved untouched"
+            ));
+        }
+    }
     Ok(m)
 }
 
+/// Safely removes a verified `RustyFilesCE` snapshot directory by unlinking ONLY the verified
+/// manifest and tracked files, then calling non-recursive `remove_dir` (NEVER `remove_dir_all`, A10).
+pub fn remove_verified_snapshot(slot: &Path) -> Result<(), String> {
+    let manifest = verify_snapshot(slot)?;
+    for entry in &manifest.files {
+        std::fs::remove_file(slot.join(&entry.name))
+            .map_err(|e| format!("failed removing snapshot file '{}': {e}", entry.name))?;
+    }
+    std::fs::remove_file(slot.join(MANIFEST_FILE))
+        .map_err(|e| format!("failed removing snapshot manifest: {e}"))?;
+    std::fs::remove_dir(slot)
+        .map_err(|e| format!("failed removing empty snapshot dir '{}': {e}", slot.display()))
+}
+
 /// Creates a new manifest-verified rolling snapshot inside `backups_dir` copying any existing
-/// tracked files from `data_dir`, then prunes older verified snapshots so at most `max_slots` remain.
-pub fn snapshot_into(
+/// tracked files from `data_dir`, then prunes older verified snapshots so at most `max_slots` remain
+/// (never evicting `pinned` if provided, A10).
+pub fn snapshot_into_with_pin(
     data_dir: &Path,
     backups_dir: &Path,
     label: &str,
     max_slots: usize,
+    pinned: Option<&Path>,
 ) -> std::io::Result<Option<PathBuf>> {
-    let existing: Vec<&str> = TRACKED_FILES
-        .iter()
-        .copied()
-        .filter(|name| data_dir.join(name).is_file())
-        .collect();
+    let mut existing = Vec::new();
+    for &name in TRACKED_FILES {
+        let p = data_dir.join(name);
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.is_file() && !m.file_type().is_symlink() => existing.push(name),
+            Ok(_) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("tracked config path '{}' is not a regular file", p.display()),
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
     if existing.is_empty() {
         return Ok(None);
     }
@@ -105,42 +183,73 @@ pub fn snapshot_into(
         n += 1;
     }
     std::fs::create_dir_all(&slot)?;
-    let mut manifest_files = Vec::new();
-    for name in existing {
-        let src = data_dir.join(name);
-        let bytes = std::fs::read(&src)?;
-        let dst = slot.join(name);
-        let tmp = slot.join(format!("{name}.tmp"));
-        {
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&bytes)?;
-            f.sync_data()?;
+    let write_res = (|| -> std::io::Result<Vec<ManifestFileEntry>> {
+        let mut manifest_files = Vec::new();
+        for name in &existing {
+            let src = data_dir.join(name);
+            let bytes = std::fs::read(&src)?;
+            let dst = slot.join(name);
+            let tmp = slot.join(format!("{name}.tmp"));
+            let res = (|| -> std::io::Result<()> {
+                let mut f = std::fs::File::create(&tmp)?;
+                f.write_all(&bytes)?;
+                f.sync_data()
+            })();
+            if let Err(e) = res {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+            std::fs::rename(&tmp, &dst)?;
+            manifest_files.push(ManifestFileEntry {
+                name: (*name).to_string(),
+                bytes: bytes.len() as u64,
+                sha256: sha256_hex(&bytes),
+            });
         }
-        std::fs::rename(&tmp, &dst)?;
-        manifest_files.push(ManifestFileEntry {
-            name: name.to_string(),
-            bytes: bytes.len() as u64,
-            sha256: sha256_hex(&bytes),
-        });
+        let manifest = BackupManifest {
+            app: APP_TAG.to_string(),
+            schema_version: 1,
+            created_unix_ms: ms,
+            label: suffix.to_string(),
+            complete: true,
+            files: manifest_files.clone(),
+        };
+        let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+        let m_tmp = slot.join(format!("{MANIFEST_FILE}.tmp"));
+        let mres = (|| -> std::io::Result<()> {
+            let mut f = std::fs::File::create(&m_tmp)?;
+            f.write_all(&manifest_json)?;
+            f.sync_data()
+        })();
+        if let Err(e) = mres {
+            let _ = std::fs::remove_file(&m_tmp);
+            return Err(e);
+        }
+        std::fs::rename(&m_tmp, slot.join(MANIFEST_FILE))?;
+        Ok(manifest_files)
+    })();
+    if let Err(e) = write_res {
+        // Clean up only files we may have created inside the failed slot (non-recursive).
+        for name in existing {
+            let _ = std::fs::remove_file(slot.join(name));
+            let _ = std::fs::remove_file(slot.join(format!("{name}.tmp")));
+        }
+        let _ = std::fs::remove_file(slot.join(format!("{MANIFEST_FILE}.tmp")));
+        let _ = std::fs::remove_file(slot.join(MANIFEST_FILE));
+        let _ = std::fs::remove_dir(&slot);
+        return Err(e);
     }
-    let manifest = BackupManifest {
-        app: APP_TAG.to_string(),
-        schema_version: 1,
-        created_unix_ms: ms,
-        label: suffix.to_string(),
-        complete: true,
-        files: manifest_files,
-    };
-    let manifest_json = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
-    let m_tmp = slot.join(format!("{MANIFEST_FILE}.tmp"));
-    {
-        let mut f = std::fs::File::create(&m_tmp)?;
-        f.write_all(&manifest_json)?;
-        f.sync_data()?;
-    }
-    std::fs::rename(&m_tmp, slot.join(MANIFEST_FILE))?;
-    prune_snapshots(backups_dir, max_slots.max(1));
+    prune_snapshots_with_pin(backups_dir, max_slots.max(1), pinned);
     Ok(Some(slot))
+}
+
+pub fn snapshot_into(
+    data_dir: &Path,
+    backups_dir: &Path,
+    label: &str,
+    max_slots: usize,
+) -> std::io::Result<Option<PathBuf>> {
+    snapshot_into_with_pin(data_dir, backups_dir, label, max_slots, None)
 }
 
 /// Convenience wrapper targeting the active app/backups directories.
@@ -171,29 +280,54 @@ pub fn list_snapshots(backups_dir: &Path) -> Vec<PathBuf> {
     slots.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Deletes ONLY old manifest-verified `RustyFilesCE` snapshots beyond `keep`.
-/// Never deletes incomplete snapshots or foreign directories.
-fn prune_snapshots(backups_dir: &Path, keep: usize) {
+/// Deletes ONLY old manifest-verified `RustyFilesCE` snapshots beyond `keep`, skipping `pinned`
+/// so an active restore cannot evict the snapshot it is reading from (A10).
+fn prune_snapshots_with_pin(backups_dir: &Path, keep: usize, pinned: Option<&Path>) {
+    let pinned_canon = pinned.and_then(|p| std::fs::canonicalize(p).ok());
     let slots = list_snapshots(backups_dir);
-    for old in slots.into_iter().skip(keep) {
-        let _ = std::fs::remove_dir_all(old);
+    let mut kept = 0usize;
+    for slot in slots {
+        let is_pinned = pinned.is_some_and(|p| {
+            p == slot
+                || p.file_name() == slot.file_name()
+                || (pinned_canon.is_some()
+                    && std::fs::canonicalize(&slot).ok() == pinned_canon)
+        });
+        if is_pinned {
+            continue;
+        }
+        if kept < keep {
+            kept += 1;
+            continue;
+        }
+        if let Err(e) = remove_verified_snapshot(&slot) {
+            log::warn!("backups prune preserved '{}': {e}", slot.display());
+        }
     }
 }
 
-/// Verifies `slot`, auto-snapshots current configuration as `"pre-restore"`, and atomically
-/// restores every file recorded in the verified snapshot manifest.
+/// Verifies `slot`, pins it so the 5-slot rotation cannot evict it, takes a `"pre-restore"`
+/// snapshot, re-reads all verified bytes before writing, and atomically restores every file.
 pub fn restore_snapshot(slot: &Path, data_dir: &Path, backups_dir: &Path) -> Result<usize, String> {
     let manifest = verify_snapshot(slot)?;
-    let _ = snapshot_into(data_dir, backups_dir, "pre-restore", MAX_SLOTS)
+    let _ = snapshot_into_with_pin(data_dir, backups_dir, "pre-restore", MAX_SLOTS, Some(slot))
         .map_err(|e| format!("failed creating pre-restore safety snapshot: {e}"))?;
-    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
-    let mut restored = 0usize;
+    // Re-verify & load all payloads into memory before mutating `data_dir`.
+    let mut payloads = Vec::with_capacity(manifest.files.len());
     for entry in &manifest.files {
         let src = slot.join(&entry.name);
         let bytes =
             std::fs::read(&src).map_err(|e| format!("failed reading '{}': {e}", entry.name))?;
-        let dst = data_dir.join(&entry.name);
-        let tmp = data_dir.join(format!("{}.restore-tmp", entry.name));
+        if bytes.len() as u64 != entry.bytes || sha256_hex(&bytes) != entry.sha256 {
+            return Err(format!("backup integrity mismatch for '{}'", entry.name));
+        }
+        payloads.push((entry.name.clone(), bytes));
+    }
+    std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
+    let mut restored = 0usize;
+    for (name, bytes) in payloads {
+        let dst = data_dir.join(&name);
+        let tmp = data_dir.join(format!("{name}.restore-tmp"));
         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
         f.write_all(&bytes).map_err(|e| e.to_string())?;
         f.sync_data().map_err(|e| e.to_string())?;

@@ -1426,13 +1426,21 @@ fn execute_plan_with_recovery_dir(
             Ok((jp, w)) => {
                 let arc = std::sync::Arc::new(parking_lot::Mutex::new(Some(w)));
                 let hook_arc = arc.clone();
-                let sync_guard = rf_win::shutdown_guard::register_sync_hook(move || {
-                    if let Some(mut g) = hook_arc.try_lock_for(std::time::Duration::from_millis(500))
-                        && let Some(ref mut wr) = *g
-                    {
-                        let _ = wr.sync();
-                    }
-                });
+                let sync_guard =
+                    rf_win::shutdown_guard::register_durable_sync_hook(move |budget| {
+                        let Some(mut g) = hook_arc.try_lock_for(budget) else {
+                            return Err(
+                                "rename journal writer lock busy past shutdown deadline"
+                                    .to_string(),
+                            );
+                        };
+                        if let Some(ref mut wr) = *g {
+                            wr.sync().map_err(|e| {
+                                format!("rename journal FlushFileBuffers failed: {e}")
+                            })?;
+                        }
+                        Ok(())
+                    });
                 Some((jp, arc, sync_guard))
             }
             Err(e) => {

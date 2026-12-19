@@ -6038,7 +6038,7 @@ pub fn unresolved_recovery_count_strict(dir: &Path) -> Result<usize, String> {
         let p = e.path();
         if matches!(
             p.extension().and_then(|x| x.to_str()),
-            Some("jrn") | Some("rnj")
+            Some("jrn") | Some("rnj") | Some("rec")
         ) {
             count += 1;
         }
@@ -6556,11 +6556,33 @@ fn journal_start_checked(
     }
     let shared_w = Arc::new(Mutex::new((w, Instant::now())));
     let weak_w = Arc::downgrade(&shared_w);
-    let _sync_guard = crate::shutdown_guard::register_sync_hook(move || {
-        if let Some(arc) = weak_w.upgrade()
-            && let Ok(mut g) = arc.try_lock()
-        {
-            let _ = g.0.sync();
+    let _sync_guard = crate::shutdown_guard::register_durable_sync_hook(move |budget| {
+        let Some(arc) = weak_w.upgrade() else {
+            return Ok(());
+        };
+        let deadline = Instant::now() + budget;
+        loop {
+            match arc.try_lock() {
+                Ok(mut g) => {
+                    return g
+                        .0
+                        .sync()
+                        .map_err(|e| format!("fastcopy journal FlushFileBuffers failed: {e}"));
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return Err(
+                            "fastcopy journal writer lock busy past shutdown deadline".to_string(),
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err(
+                        "fastcopy journal writer mutex poisoned during shutdown".to_string(),
+                    );
+                }
+            }
         }
     });
     Ok(Some(Jr {
@@ -6605,10 +6627,264 @@ struct Loaded {
     records: Vec<Vec<String>>,
 }
 
+/// Validates complete structural, arity, ordering, `B`/`P` presence, job-index, and identity
+/// consistency of a fastcopy `.jrn` record stream BEFORE any resume or discard action (A05).
+fn validate_journal_structure(records: &[Vec<String>], path: &Path) -> Result<(), String> {
+    if records.is_empty() {
+        return Err(format!("journal '{}' is empty", path.display()));
+    }
+    let head = &records[0];
+    if head.len() < 6
+        || head[0] != "B"
+        || !matches!(head[1].as_str(), "c" | "m")
+        || !matches!(head[2].as_str(), "0" | "1")
+        || !matches!(head[3].as_str(), "0" | "1" | "2")
+        || head[4].is_empty()
+    {
+        return Err(format!(
+            "journal '{}' has invalid B header record",
+            path.display()
+        ));
+    }
+    let parse_triple = |s: &str| -> bool {
+        let mut it = s.split(':');
+        matches!(
+            (
+                it.next().and_then(|x| x.parse::<u32>().ok()),
+                it.next().and_then(|x| x.parse::<u32>().ok()),
+                it.next().and_then(|x| x.parse::<u32>().ok()),
+                it.next(),
+            ),
+            (Some(_), Some(_), Some(_), None)
+        )
+    };
+    let mut plan_sealed = false;
+    let mut job_count = 0usize;
+    let mut job_replace_flags: Vec<bool> = Vec::new();
+    let mut job_paths: Vec<(String, String)> = Vec::new();
+    let mut open_ra: HashSet<usize> = HashSet::new();
+    let is_owned_stage_path = |p: &str, src: &str, dst: &str| -> bool {
+        !p.is_empty()
+            && !p.eq_ignore_ascii_case(src)
+            && !p.eq_ignore_ascii_case(dst)
+            && (p.contains(".rfstage-") || p.ends_with(".rfpart"))
+    };
+
+    for (line_no, r) in records.iter().enumerate().skip(1) {
+        let Some(tag) = r.first().map(String::as_str) else {
+            return Err(format!(
+                "journal '{}' record {line_no} is empty",
+                path.display()
+            ));
+        };
+        match tag {
+            "B" => {
+                return Err(format!(
+                    "journal '{}' has duplicate B header at record {line_no}",
+                    path.display()
+                ));
+            }
+            "P" => {
+                if r.len() != 1 || plan_sealed {
+                    return Err(format!(
+                        "journal '{}' has invalid or duplicate P record at {line_no}",
+                        path.display()
+                    ));
+                }
+                plan_sealed = true;
+            }
+            "D" | "S" | "W" => {
+                if plan_sealed || r.len() != 2 || r[1].is_empty() {
+                    return Err(format!(
+                        "journal '{}' has invalid {tag} record at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "N" | "M" => {
+                if plan_sealed || r.len() != 3 || r[1].is_empty() || r[2].is_empty() {
+                    return Err(format!(
+                        "journal '{}' has invalid {tag} record at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "SI" => {
+                if plan_sealed || r.len() != 4 || r[1].is_empty() || r[2].is_empty() || !parse_triple(&r[3]) {
+                    return Err(format!(
+                        "journal '{}' has invalid SI record at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "E" => {
+                if plan_sealed || r.len() != 3 || r[1].is_empty() {
+                    return Err(format!(
+                        "journal '{}' has invalid E record at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "J" => {
+                let ok_arity = r.len() == 6 || r.len() == 8;
+                let ok_fields = ok_arity
+                    && matches!(r[1].as_str(), "c" | "r")
+                    && matches!(r[2].as_str(), "0" | "1")
+                    && r[3].parse::<u64>().is_ok()
+                    && !r[4].is_empty()
+                    && !r[5].is_empty();
+                let ok_ids = r.len() == 6
+                    || (decode_opt_node_id(&r[6]).is_some() || r[6] == "-")
+                        && (decode_opt_node_id(&r[7]).is_some() || r[7] == "-");
+                if plan_sealed || !ok_fields || !ok_ids {
+                    return Err(format!(
+                        "journal '{}' has invalid J record at {line_no}",
+                        path.display()
+                    ));
+                }
+                job_replace_flags.push(r[2] == "1");
+                job_paths.push((r[4].clone(), r[5].clone()));
+                job_count += 1;
+            }
+            "T" => {
+                if !plan_sealed || r.len() != 4 {
+                    return Err(format!(
+                        "journal '{}' has invalid T record at {line_no}",
+                        path.display()
+                    ));
+                }
+                let Ok(ix) = r[1].parse::<usize>() else {
+                    return Err(format!(
+                        "journal '{}' has non-numeric T index at {line_no}",
+                        path.display()
+                    ));
+                };
+                if ix >= job_count
+                    || !parse_triple(&r[3])
+                    || !is_owned_stage_path(&r[2], &job_paths[ix].0, &job_paths[ix].1)
+                {
+                    return Err(format!(
+                        "journal '{}' has out-of-range or unowned T staging path at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "TR" => {
+                if !plan_sealed || r.len() != 5 {
+                    return Err(format!(
+                        "journal '{}' has invalid TR record at {line_no}",
+                        path.display()
+                    ));
+                }
+                let Ok(ix) = r[1].parse::<usize>() else {
+                    return Err(format!(
+                        "journal '{}' has non-numeric TR index at {line_no}",
+                        path.display()
+                    ));
+                };
+                if ix >= job_count
+                    || !parse_triple(&r[4])
+                    || !is_owned_stage_path(&r[2], &job_paths[ix].0, &job_paths[ix].1)
+                    || !is_owned_stage_path(&r[3], &job_paths[ix].0, &job_paths[ix].1)
+                {
+                    return Err(format!(
+                        "journal '{}' has out-of-range or unowned TR staging path at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "RA" => {
+                if !plan_sealed || r.len() != 7 {
+                    return Err(format!(
+                        "journal '{}' has invalid RA record at {line_no}",
+                        path.display()
+                    ));
+                }
+                let Ok(ix) = r[1].parse::<usize>() else {
+                    return Err(format!(
+                        "journal '{}' has non-numeric RA index at {line_no}",
+                        path.display()
+                    ));
+                };
+                if ix >= job_count
+                    || !job_replace_flags[ix]
+                    || !r[2].eq_ignore_ascii_case(&job_paths[ix].1)
+                    || r[3].eq_ignore_ascii_case(&job_paths[ix].0)
+                    || r[3].eq_ignore_ascii_case(&job_paths[ix].1)
+                    || Path::new(&r[3]).parent() != Path::new(&r[2]).parent()
+                    || decode_opt_node_id(&r[4]).is_none()
+                    || r[5].parse::<u32>().is_err()
+                    || decode_opt_node_id(&r[6]).is_none()
+                {
+                    return Err(format!(
+                        "journal '{}' has inconsistent RA record at {line_no}",
+                        path.display()
+                    ));
+                }
+                open_ra.insert(ix);
+            }
+            "RC" => {
+                if !plan_sealed || r.len() != 2 {
+                    return Err(format!(
+                        "journal '{}' has invalid RC record at {line_no}",
+                        path.display()
+                    ));
+                }
+                let Ok(ix) = r[1].parse::<usize>() else {
+                    return Err(format!(
+                        "journal '{}' has non-numeric RC index at {line_no}",
+                        path.display()
+                    ));
+                };
+                if ix >= job_count || !open_ra.contains(&ix) {
+                    return Err(format!(
+                        "journal '{}' has RC without matching RA at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            "F" => {
+                if !plan_sealed || (r.len() != 2 && r.len() != 3) {
+                    return Err(format!(
+                        "journal '{}' has invalid F record at {line_no}",
+                        path.display()
+                    ));
+                }
+                let Ok(ix) = r[1].parse::<usize>() else {
+                    return Err(format!(
+                        "journal '{}' has non-numeric F index at {line_no}",
+                        path.display()
+                    ));
+                };
+                if ix >= job_count {
+                    return Err(format!(
+                        "journal '{}' has out-of-range F index at {line_no}",
+                        path.display()
+                    ));
+                }
+            }
+            other => {
+                return Err(format!(
+                    "journal '{}' has unknown record tag '{other}' at {line_no}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    if !plan_sealed {
+        return Err(format!(
+            "journal '{}' missing plan seal (P) record",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 fn load_checked(path: &Path) -> Result<Loaded, String> {
     let report = crate::journal::read_checked(path)
         .map_err(|e| format!("failed reading journal '{}': {e}", path.display()))?;
     let records = report.records;
+    let struct_err = validate_journal_structure(&records, path).err();
     let head = records
         .first()
         .filter(|r| r.len() >= 5 && r[0] == "B")
@@ -6641,7 +6917,7 @@ fn load_checked(path: &Path) -> Result<Loaded, String> {
             dest: PathBuf::from(&head[4]),
             files,
             done,
-            corrupt_or_incomplete: report.has_corrupt_tail || !has_plan,
+            corrupt_or_incomplete: report.has_corrupt_tail || !has_plan || struct_err.is_some(),
         },
         records,
     })
@@ -6915,6 +7191,19 @@ pub fn discard_safely(journal: &Path) -> DiscardOutcome {
     };
     out.has_corrupt_tail = report.has_corrupt_tail;
     let records = report.records;
+    if let Err(struct_err) = validate_journal_structure(&records, journal) {
+        out.errors.push(format!(
+            "refusing destructive discard of structurally invalid journal: {struct_err}"
+        ));
+        return out;
+    }
+    if report.has_corrupt_tail {
+        out.errors.push(format!(
+            "refusing destructive discard of truncated/corrupt-tail journal '{}'",
+            journal.display()
+        ));
+        return out;
+    }
 
     let mut pending_ra: HashMap<usize, (PathBuf, PathBuf, NodeIdentity, u32)> = HashMap::new();
     let mut recorded_partials: HashMap<usize, (Vec<PathBuf>, (u32, u32, u32))> = HashMap::new();
@@ -7766,10 +8055,19 @@ fn resume_inner(
     tracker: Arc<Tracker>,
     #[cfg(test)] stage_hooks: Option<&StageTestHooks<'_>>,
 ) -> anyhow::Result<bool> {
-    let Some(l) = load(journal) else {
-        discard(journal);
-        return Ok(true);
-    };
+    // A05: NEVER auto-discard or return Ok(true) when a recovery journal fails validation or load!
+    let l = load_checked(journal).map_err(|e| {
+        anyhow::anyhow!(
+            "Cannot resume recovery journal '{}': {e}; journal and staging files preserved for inspection",
+            journal.display()
+        )
+    })?;
+    if l.info.corrupt_or_incomplete {
+        anyhow::bail!(
+            "Cannot resume corrupt, truncated, or structurally invalid recovery journal '{}'; journal and staging files preserved for inspection",
+            journal.display()
+        );
+    }
     let mut p = Plan {
         is_resumed: true,
         ..Default::default()
@@ -8547,11 +8845,33 @@ fn resume_inner(
     let w = crate::journal::rewrite(journal, &clean_records)?;
     let shared_w = Arc::new(Mutex::new((w, Instant::now())));
     let weak_w = Arc::downgrade(&shared_w);
-    let _sync_guard = crate::shutdown_guard::register_sync_hook(move || {
-        if let Some(arc) = weak_w.upgrade()
-            && let Ok(mut g) = arc.try_lock()
-        {
-            let _ = g.0.sync();
+    let _sync_guard = crate::shutdown_guard::register_durable_sync_hook(move |budget| {
+        let Some(arc) = weak_w.upgrade() else {
+            return Ok(());
+        };
+        let deadline = Instant::now() + budget;
+        loop {
+            match arc.try_lock() {
+                Ok(mut g) => {
+                    return g.0.sync().map_err(|e| {
+                        format!("resumed fastcopy journal FlushFileBuffers failed: {e}")
+                    });
+                }
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    if Instant::now() >= deadline {
+                        return Err(
+                            "resumed fastcopy journal writer lock busy past shutdown deadline"
+                                .to_string(),
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err(
+                        "resumed fastcopy journal writer mutex poisoned during shutdown".to_string(),
+                    );
+                }
+            }
         }
     });
     let jr = Jr {

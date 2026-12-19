@@ -12,13 +12,37 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex as StdMutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
+/// Bounded Windows shutdown flush budget (leaves headroom under Windows' 5s `WM_QUERYENDSESSION`).
+pub const DEFAULT_SHUTDOWN_FLUSH_BUDGET: Duration = Duration::from_millis(3_500);
+
+/// Structured durability report returned by [`flush_for_shutdown_with_deadline`] (A17).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShutdownFlushReport {
+    pub active_hooks: usize,
+    pub flushed_ok: usize,
+    pub lock_timeouts: usize,
+    pub sync_failures: usize,
+    pub errors: Vec<String>,
+}
+
+impl ShutdownFlushReport {
+    pub fn all_durable(&self) -> bool {
+        self.lock_timeouts == 0 && self.sync_failures == 0 && self.errors.is_empty()
+    }
+}
+
+type DurableHook = Arc<dyn Fn(Duration) -> Result<(), String> + Send + Sync>;
+
 static FLUSHER: OnceLock<Mutex<Option<Box<dyn Fn() + Send + Sync>>>> = OnceLock::new();
-static SYNC_HOOKS: OnceLock<Mutex<HashMap<u64, Arc<dyn Fn() + Send + Sync>>>> = OnceLock::new();
+static SYNC_HOOKS: OnceLock<Mutex<HashMap<u64, DurableHook>>> = OnceLock::new();
 static NEXT_HOOK_ID: AtomicU64 = AtomicU64::new(1);
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+static HAS_UNRESOLVED_FLUSH_FAILURE: AtomicBool = AtomicBool::new(false);
+static LAST_FLUSH_REPORT: OnceLock<Mutex<ShutdownFlushReport>> = OnceLock::new();
 static FLUSH_GATE: OnceLock<(StdMutex<bool>, Condvar)> = OnceLock::new();
 static LAST_MAIN_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
@@ -26,8 +50,12 @@ fn flush_gate() -> &'static (StdMutex<bool>, Condvar) {
     FLUSH_GATE.get_or_init(|| (StdMutex::new(false), Condvar::new()))
 }
 
-fn sync_hooks() -> &'static Mutex<HashMap<u64, Arc<dyn Fn() + Send + Sync>>> {
+fn sync_hooks() -> &'static Mutex<HashMap<u64, DurableHook>> {
     SYNC_HOOKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn last_report_slot() -> &'static Mutex<ShutdownFlushReport> {
+    LAST_FLUSH_REPORT.get_or_init(|| Mutex::new(ShutdownFlushReport::default()))
 }
 
 /// RAII token removing a registered active-job sync hook when the job/file closes.
@@ -39,12 +67,32 @@ impl Drop for ActiveSyncGuard {
     }
 }
 
-/// Registers an active `.jrn`, `.rnj`, or `.rfpart` handle sync hook invoked synchronously
-/// during `WM_QUERYENDSESSION` / `WM_ENDSESSION` before Windows terminates the process.
-pub fn register_sync_hook(cb: impl Fn() + Send + Sync + 'static) -> ActiveSyncGuard {
+/// Registers a durable active `.jrn`, `.rnj`, or `.rfaside` handle sync hook that accepts the
+/// remaining bounded lock-wait budget and returns explicit `Result<(), String>` (A17).
+pub fn register_durable_sync_hook(
+    cb: impl Fn(Duration) -> Result<(), String> + Send + Sync + 'static,
+) -> ActiveSyncGuard {
     let id = NEXT_HOOK_ID.fetch_add(1, Ordering::Relaxed);
     sync_hooks().lock().insert(id, Arc::new(cb));
     ActiveSyncGuard(id)
+}
+
+/// Legacy compatibility wrapper around [`register_durable_sync_hook`].
+pub fn register_sync_hook(cb: impl Fn() + Send + Sync + 'static) -> ActiveSyncGuard {
+    register_durable_sync_hook(move |_budget| {
+        cb();
+        Ok(())
+    })
+}
+
+/// True when the most recent shutdown flush encountered a busy-lock timeout or sync error.
+pub fn has_unresolved_flush_failure() -> bool {
+    HAS_UNRESOLVED_FLUSH_FAILURE.load(Ordering::Acquire)
+}
+
+/// Returns the structured report from the most recent shutdown flush pass.
+pub fn last_flush_report() -> ShutdownFlushReport {
+    last_report_slot().lock().clone()
 }
 
 /// Returns the most recently hooked main window HWND (or `0` when none is registered).
@@ -75,33 +123,81 @@ pub fn wait_if_flushing() {
     }
 }
 
-/// Flushes registered global state callbacks AND every active `.jrn`/`.rnj`/`.rfpart` sync hook
-/// synchronously under the shutdown barrier. Never panics inside `WndProc` even if a hook errors.
-pub fn flush_for_shutdown() {
+/// Flushes every active `.jrn`/`.rnj`/`.rfaside` sync hook and global state callback under a
+/// bounded `total_budget` deadline, recording lock timeouts and `FlushFileBuffers` failures honestly
+/// instead of silently skipping busy journals (A17).
+pub fn flush_for_shutdown_with_deadline(total_budget: Duration) -> ShutdownFlushReport {
     SHUTTING_DOWN.store(true, Ordering::Release);
+    struct FlushReset;
+    impl Drop for FlushReset {
+        fn drop(&mut self) {
+            let (mu, cv) = flush_gate();
+            if let Ok(mut flushing) = mu.lock() {
+                *flushing = false;
+                cv.notify_all();
+            }
+        }
+    }
     {
         let (mu, _) = flush_gate();
         if let Ok(mut flushing) = mu.lock() {
             *flushing = true;
         }
     }
-    let hooks: Vec<Arc<dyn Fn() + Send + Sync>> = sync_hooks().lock().values().cloned().collect();
+    let _reset = FlushReset;
+    let deadline = Instant::now() + total_budget;
+    let hooks: Vec<DurableHook> = sync_hooks().lock().values().cloned().collect();
+    let mut report = ShutdownFlushReport {
+        active_hooks: hooks.len(),
+        ..Default::default()
+    };
     for hook in hooks {
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook()));
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(remaining))) {
+            Ok(Ok(())) => report.flushed_ok += 1,
+            Ok(Err(msg)) => {
+                if msg.to_ascii_lowercase().contains("busy")
+                    || msg.to_ascii_lowercase().contains("timeout")
+                {
+                    report.lock_timeouts += 1;
+                } else {
+                    report.sync_failures += 1;
+                }
+                report.errors.push(msg);
+            }
+            Err(_) => {
+                report.sync_failures += 1;
+                report.errors.push("shutdown sync hook panicked".to_string());
+            }
+        }
     }
     if let Some(slot) = FLUSHER.get() {
         let guard = slot.lock();
         if let Some(cb) = guard.as_ref() {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb()));
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb())).is_err() {
+                report.sync_failures += 1;
+                report.errors.push("global shutdown flusher panicked".to_string());
+            }
         }
     }
-    {
-        let (mu, cv) = flush_gate();
-        if let Ok(mut flushing) = mu.lock() {
-            *flushing = false;
-            cv.notify_all();
-        }
+    HAS_UNRESOLVED_FLUSH_FAILURE.store(!report.all_durable(), Ordering::Release);
+    if !report.all_durable() {
+        log::error!(
+            "shutdown_guard: incomplete durable flush ({} ok, {} timeouts, {} errors): {:?}",
+            report.flushed_ok,
+            report.lock_timeouts,
+            report.sync_failures,
+            report.errors
+        );
     }
+    *last_report_slot().lock() = report.clone();
+    report
+}
+
+/// Flushes registered global state callbacks AND every active `.jrn`/`.rnj`/`.rfpart` sync hook
+/// synchronously under [`DEFAULT_SHUTDOWN_FLUSH_BUDGET`]. Never panics inside `WndProc`.
+pub fn flush_for_shutdown() {
+    let _ = flush_for_shutdown_with_deadline(DEFAULT_SHUTDOWN_FLUSH_BUDGET);
 }
 
 /// Clears shutdown state when Windows cancels logoff/shutdown (`WM_ENDSESSION` with `wparam == 0`),

@@ -848,64 +848,291 @@ mod seek_tests {
     }
 }
 
-/// Validates that `raw` resolves strictly to a local fixed or removable disk volume (Codex A14).
-/// Rejects UNC (`\\`, `//`, `\\?\UNC\`, `\??\UNC\`, `\\.\UNC\`), `file:`, `http:`, `https:`,
-/// WebDAV (`@SSL`, `DavWWWRoot`), `DRIVE_REMOTE` (`4`), `DRIVE_UNKNOWN`, `DRIVE_NO_ROOT_DIR`,
-/// and any existing symlink/junction whose canonical path resolves to a UNC share.
-pub fn validate_local_disk_path_with(
-    raw: &str,
-    drive_type_of_root: impl FnOnce(&std::path::Path) -> u32,
-) -> Result<std::path::PathBuf, String> {
-    let t = raw.trim();
+fn is_valid_local_drive_letter_root(s: &str) -> Option<(char, String)> {
+    let stripped = s.strip_prefix(r"\\?\").unwrap_or(s);
+    let b = stripped.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+    {
+        let drive = (b[0] as char).to_ascii_uppercase();
+        return Some((drive, stripped[3..].replace('/', "\\")));
+    }
+    if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        // Require explicit root separator `C:\` (reject drive-relative `C:foo`).
+        return None;
+    }
+    None
+}
+
+fn has_blocked_lexical_prefix(t: &str) -> Option<&'static str> {
     if t.is_empty() {
-        return Err("empty local path rejected".into());
+        return Some("empty local path rejected");
+    }
+    if t.chars().any(|c| c.is_control()) {
+        return Some("control character in path rejected");
     }
     let lower = t.to_ascii_lowercase();
-    if t.starts_with(r"\\")
-        || t.starts_with("//")
-        || lower.starts_with(r"\??\unc\")
+    if t.starts_with("//")
+        || lower.starts_with(r"\??\")
+        || lower.starts_with(r"\\.\")
         || lower.starts_with(r"\\?\unc\")
-        || lower.starts_with(r"\\.\unc\")
+        || lower.starts_with(r"\\?\volume")
+        || lower.starts_with(r"\\?\globalroot")
         || lower.starts_with("file:")
         || lower.starts_with("http:")
         || lower.starts_with("https:")
+        || lower.starts_with("ftp:")
+        || lower.starts_with("sftp:")
         || lower.contains("@ssl")
         || lower.contains("davwwwroot")
     {
-        return Err(format!("Blocked remote/UNC/network path: {t}"));
+        return Some("blocked remote/UNC/device/URI path");
     }
-    let path = std::path::PathBuf::from(t);
-    let resolved = if path.exists() {
-        let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        let canon_lower = canon.to_string_lossy().to_ascii_lowercase();
-        let is_unc_canon = canon_lower.starts_with(r"\\?\unc\")
-            || canon_lower.starts_with(r"\\.\unc\")
-            || canon_lower.starts_with(r"\??\unc\")
-            || (canon_lower.starts_with(r"\\") && !canon_lower.starts_with(r"\\?\"));
-        if is_unc_canon || canon_lower.contains("@ssl") || canon_lower.contains("davwwwroot") {
+    // Distinguish valid extended local drive path `\\?\C:\...` from raw UNC `\\server\share`.
+    if t.starts_with(r"\\") && !t.starts_with(r"\\?\") {
+        return Some("blocked raw UNC path");
+    }
+    if t.starts_with(r"\\?\") && is_valid_local_drive_letter_root(t).is_none() {
+        return Some("blocked unsupported extended-length path");
+    }
+    None
+}
+
+#[cfg(windows)]
+fn inspect_reparse_target_no_follow(path: &std::path::Path) -> Result<Option<String>, String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::IO::DeviceIoControl;
+    const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
+    const FILE_FLAG_BACKUP_SEMANTICS_RAW: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
+    const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00A8;
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+    const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
+
+    let f = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES_RAW)
+        .share_mode(1 | 2 | 4)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS_RAW | FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+        .open(path)
+        .map_err(|e| format!("cannot inspect reparse point '{}': {e}", path.display()))?;
+
+    let mut buf = vec![0u8; 16 * 1024];
+    let mut returned: u32 = 0;
+    unsafe {
+        DeviceIoControl(
+            HANDLE(f.as_raw_handle()),
+            FSCTL_GET_REPARSE_POINT,
+            None,
+            0,
+            Some(buf.as_mut_ptr().cast()),
+            buf.len() as u32,
+            Some(&mut returned),
+            None,
+        )
+    }
+    .map_err(|e| format!("FSCTL_GET_REPARSE_POINT failed on '{}': {e}", path.display()))?;
+    if (returned as usize) < 16 {
+        return Err(format!("truncated reparse buffer on '{}'", path.display()));
+    }
+    let tag = u32::from_le_bytes(buf[0..4].try_into().unwrap());
+    let (sub_off, sub_len, base) = match tag {
+        IO_REPARSE_TAG_SYMLINK => (
+            u16::from_le_bytes(buf[8..10].try_into().unwrap()) as usize,
+            u16::from_le_bytes(buf[10..12].try_into().unwrap()) as usize,
+            20usize,
+        ),
+        IO_REPARSE_TAG_MOUNT_POINT => (
+            u16::from_le_bytes(buf[8..10].try_into().unwrap()) as usize,
+            u16::from_le_bytes(buf[10..12].try_into().unwrap()) as usize,
+            16usize,
+        ),
+        other => {
             return Err(format!(
-                "Blocked symlink/junction resolving to remote path: {t}"
+                "unsupported reparse tag {other:#x} on '{}'; failing closed",
+                path.display()
             ));
         }
-        canon
-    } else {
-        path
     };
-    let s = resolved.to_string_lossy();
-    let stripped = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    let bytes = stripped.as_bytes();
-    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
-        return Err(format!("Path does not reside on a local drive letter: {t}"));
+    let start = base.saturating_add(sub_off);
+    let end = start.saturating_add(sub_len);
+    if end > returned as usize || (sub_len % 2) != 0 {
+        return Err(format!("invalid reparse target bounds on '{}'", path.display()));
     }
-    let root_str = format!("{}:\\", (bytes[0] as char).to_ascii_uppercase());
-    let dtype = drive_type_of_root(std::path::Path::new(&root_str));
-    // DRIVE_REMOVABLE = 2, DRIVE_FIXED = 3, DRIVE_REMOTE = 4
-    if dtype != 2 && dtype != 3 {
+    let u16s: Vec<u16> = buf[start..end]
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    let raw_target = String::from_utf16_lossy(&u16s);
+    // Normalize NT local target `\??\C:\...` -> `C:\...`; reject `\??\UNC\...` immediately!
+    let lower = raw_target.to_ascii_lowercase();
+    if lower.starts_with(r"\??\unc\") || lower.starts_with(r"\\?\unc\") || lower.starts_with(r"\\") {
         return Err(format!(
-            "Blocked non-local volume type ({dtype}) for path: {t}"
+            "blocked reparse point redirecting '{}' to remote target '{}'",
+            path.display(),
+            raw_target
         ));
     }
-    Ok(resolved)
+    let normalized = raw_target
+        .strip_prefix(r"\??\")
+        .unwrap_or(&raw_target)
+        .to_string();
+    Ok(Some(normalized))
+}
+
+#[cfg(not(windows))]
+fn inspect_reparse_target_no_follow(path: &std::path::Path) -> Result<Option<String>, String> {
+    std::fs::read_link(path)
+        .map(|p| Some(p.to_string_lossy().into_owned()))
+        .map_err(|e| format!("cannot read link '{}': {e}", path.display()))
+}
+
+fn validate_local_disk_path_depth(
+    raw: &str,
+    drive_type_of_root: &impl Fn(&std::path::Path) -> u32,
+    depth: u32,
+) -> Result<std::path::PathBuf, String> {
+    if depth > 8 {
+        return Err(format!("reparse redirection depth exceeded for '{raw}'"));
+    }
+    let t = raw.trim();
+    if let Some(reason) = has_blocked_lexical_prefix(t) {
+        return Err(format!("{reason}: {t}"));
+    }
+    let Some((drive, rest)) = is_valid_local_drive_letter_root(t) else {
+        return Err(format!(
+            "path must be an absolute local drive-letter path: {t}"
+        ));
+    };
+    let root_str = format!("{drive}:\\");
+    // Step 2: Check volume locality BEFORE ANY filesystem metadata or canonicalize call!
+    let dtype = drive_type_of_root(std::path::Path::new(&root_str));
+    if dtype != 2 && dtype != 3 {
+        return Err(format!(
+            "blocked non-local or unknown volume type ({dtype}) for path: {t}"
+        ));
+    }
+    let clean_path = if rest.is_empty() {
+        std::path::PathBuf::from(&root_str)
+    } else {
+        std::path::PathBuf::from(format!("{root_str}{rest}"))
+    };
+
+    // Reject reserved Windows device names on any component.
+    for comp in clean_path.components() {
+        if let std::path::Component::Normal(name) = comp {
+            let s = name.to_string_lossy();
+            let stem = s.split('.').next().unwrap_or(&s).to_ascii_uppercase();
+            if matches!(
+                stem.as_str(),
+                "CON"
+                    | "PRN"
+                    | "AUX"
+                    | "NUL"
+                    | "COM1"
+                    | "COM2"
+                    | "COM3"
+                    | "COM4"
+                    | "COM5"
+                    | "COM6"
+                    | "COM7"
+                    | "COM8"
+                    | "COM9"
+                    | "LPT1"
+                    | "LPT2"
+                    | "LPT3"
+                    | "LPT4"
+                    | "LPT5"
+                    | "LPT6"
+                    | "LPT7"
+                    | "LPT8"
+                    | "LPT9"
+            ) {
+                return Err(format!("blocked reserved device path component '{s}': {t}"));
+            }
+        }
+    }
+
+    // Step 3: Walk every ancestor component with `symlink_metadata` (NO reparse traversal!)
+    // and inspect any reparse target lexically + by drive type before ever calling `canonicalize`.
+    let mut prefix = std::path::PathBuf::new();
+    let mut rem_parts: Vec<&std::ffi::OsStr> = Vec::new();
+    let comps: Vec<_> = clean_path.components().collect();
+    for (i, comp) in comps.iter().enumerate() {
+        prefix.push(comp.as_os_str());
+        if matches!(
+            comp,
+            std::path::Component::Prefix(_) | std::path::Component::RootDir
+        ) {
+            continue;
+        }
+        let meta = std::fs::symlink_metadata(&prefix)
+            .map_err(|e| format!("cannot resolve local resource '{}': {e}", prefix.display()))?;
+        #[cfg(windows)]
+        let is_reparse_node = {
+            use std::os::windows::fs::MetadataExt;
+            (meta.file_attributes() & 0x0400) != 0
+        };
+        #[cfg(not(windows))]
+        let is_reparse_node = meta.file_type().is_symlink();
+        if is_reparse_node {
+            let Some(target) = inspect_reparse_target_no_follow(&prefix)? else {
+                return Err(format!(
+                    "unresolvable reparse point '{}' rejected",
+                    prefix.display()
+                ));
+            };
+            rem_parts.clear();
+            for tail in &comps[i + 1..] {
+                rem_parts.push(tail.as_os_str());
+            }
+            let mut next_path = std::path::PathBuf::from(&target);
+            for part in &rem_parts {
+                next_path.push(part);
+            }
+            // Recursively verify target locality BEFORE following anything!
+            let _ = validate_local_disk_path_depth(
+                &next_path.to_string_lossy(),
+                drive_type_of_root,
+                depth + 1,
+            )?;
+        }
+    }
+
+    // Step 4: Canonicalize now that every ancestor & reparse target is verified local.
+    let canon = std::fs::canonicalize(&clean_path)
+        .map_err(|e| format!("failed to canonicalize local resource '{t}': {e}"))?;
+    let canon_s = canon.to_string_lossy();
+    if let Some(reason) = has_blocked_lexical_prefix(&canon_s) {
+        return Err(format!("canonical target rejected ({reason}): {t}"));
+    }
+    let Some((canon_drive, _)) = is_valid_local_drive_letter_root(&canon_s) else {
+        return Err(format!(
+            "canonical target is not a local drive-letter path: {canon_s}"
+        ));
+    };
+    let canon_root = format!("{canon_drive}:\\");
+    let canon_dtype = drive_type_of_root(std::path::Path::new(&canon_root));
+    if canon_dtype != 2 && canon_dtype != 3 {
+        return Err(format!(
+            "canonical target volume type ({canon_dtype}) is not local for: {t}"
+        ));
+    }
+    Ok(canon)
+}
+
+/// Validates that `raw` resolves strictly to an existing local fixed or removable disk resource (A14):
+/// - Pure lexical checks run BEFORE any filesystem access.
+/// - Preserves valid local drive-letter paths AND valid extended-length `\\?\C:\...` local paths.
+/// - Calls `drive_type_of_root` BEFORE `symlink_metadata` / `canonicalize` so mapped remote drives
+///   never emit network probes.
+/// - Inspects every ancestor reparse point via `FSCTL_GET_REPARSE_POINT` BEFORE traversal.
+/// - Fails closed on missing, unresolved, relative, device, UNC, or redirected-network paths.
+pub fn validate_local_disk_path_with(
+    raw: &str,
+    drive_type_of_root: impl Fn(&std::path::Path) -> u32,
+) -> Result<std::path::PathBuf, String> {
+    validate_local_disk_path_depth(raw, &drive_type_of_root, 0)
 }
 
 /// Live Windows implementation of [`validate_local_disk_path_with`] querying `GetDriveTypeW`.
@@ -929,34 +1156,53 @@ mod local_guard_tests {
 
     #[test]
     fn a14_validate_local_disk_path_blocks_unc_webdav_and_drive_remote() {
+        let fs_calls_on_remote = std::sync::atomic::AtomicU32::new(0);
         for bad in [
             r"\\server\share\a.exe",
             "//server/share/a.exe",
             r"\\?\UNC\server\share\a.exe",
             r"\??\UNC\server\share\a.exe",
+            r"\\.\PhysicalDrive0",
+            r"\\?\GLOBALROOT\Device\Harddisk0\Partition1",
+            "relative\\tool.exe",
+            "C:relative.exe",
             "file://server/share/a.png",
             "https://evil.example/addon.json",
             r"C:\webdav@SSL\DavWWWRoot\x",
         ] {
             assert!(
-                validate_local_disk_path_with(bad, |_| 3).is_err(),
+                validate_local_disk_path_with(bad, |_| {
+                    fs_calls_on_remote.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    3
+                })
+                .is_err(),
                 "must reject {bad}"
             );
         }
+        assert_eq!(
+            fs_calls_on_remote.load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "lexical rejections must never even query drive type"
+        );
         // DRIVE_REMOTE (4) and DRIVE_UNKNOWN (0) mapped drive letters MUST be rejected!
         assert!(validate_local_disk_path_with(r"Z:\tools\git.exe", |_| 4).is_err());
         assert!(validate_local_disk_path_with(r"Z:\tools\git.exe", |_| 0).is_err());
-        // DRIVE_FIXED (3) and DRIVE_REMOVABLE (2) are allowed.
-        assert!(validate_local_disk_path_with(r"C:\Tools\git.exe", |_| 3).is_ok());
-        assert!(validate_local_disk_path_with(r"D:\Portable\tool.exe", |_| 2).is_ok());
-        // Real existing local file (canonicalizes to `\\?\C:\...` on Windows) MUST be accepted!
+        // Missing/unresolved local resources fail closed!
+        assert!(validate_local_disk_path_with(r"C:\rf-definitely-missing-a14\tool.exe", |_| 3).is_err());
+
+        // Real existing local file (both normal and extended-length `\\?\C:\...`) MUST be accepted!
         let tmp = std::env::temp_dir().join(format!("rf-a14-local-{}.tmp", std::process::id()));
         std::fs::write(&tmp, b"ok").unwrap();
-        let res = validate_local_disk_path_with(&tmp.to_string_lossy(), |_| 3);
+        let res_plain = validate_local_disk_path_with(&tmp.to_string_lossy(), |_| 3);
+        let ext = format!(r"\\?\{}", tmp.to_string_lossy());
+        let res_ext = validate_local_disk_path_with(&ext, |_| 3);
+        let res_rem = validate_local_disk_path_with(&tmp.to_string_lossy(), |_| 2);
         let _ = std::fs::remove_file(&tmp);
+        assert!(res_plain.is_ok(), "plain local file must pass: {res_plain:?}");
         assert!(
-            res.is_ok(),
-            "existing local file with \\\\?\\ canonical prefix must be allowed: {res:?}"
+            res_ext.is_ok(),
+            "extended-length local drive path must pass: {res_ext:?}"
         );
+        assert!(res_rem.is_ok(), "DRIVE_REMOVABLE local file must pass: {res_rem:?}");
     }
 }

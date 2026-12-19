@@ -137,17 +137,41 @@ pub fn export_text(
     toml::to_string_pretty(&t)
 }
 
-/// Returns true when `s` points at a remote UNC/SMB/file-URI location (`\\`, `//`, `\\?\UNC\`, `file://`).
+/// Returns true when `s` points at a remote UNC/SMB/device/URI location while allowing valid
+/// extended-length local drive paths (`\\?\C:\...`, A14).
 pub fn contains_remote_path(s: &str) -> bool {
     let t = s.trim();
     if t.is_empty() {
         return false;
     }
     let lower = t.to_ascii_lowercase();
-    t.starts_with(r"\\")
+    if lower.starts_with(r"\\?\unc\")
+        || lower.starts_with(r"\\?\volume")
+        || lower.starts_with(r"\\?\globalroot")
+        || lower.starts_with(r"\??\")
+        || lower.starts_with(r"\\.\")
         || t.starts_with("//")
-        || lower.starts_with(r"\\?\unc\")
-        || lower.starts_with("file://")
+        || lower.starts_with("file:")
+        || lower.starts_with("http:")
+        || lower.starts_with("https:")
+        || lower.starts_with("ftp:")
+        || lower.starts_with("sftp:")
+        || lower.contains("@ssl")
+        || lower.contains("davwwwroot")
+    {
+        return true;
+    }
+    if t.starts_with(r"\\") {
+        if let Some(rest) = t.strip_prefix(r"\\?\") {
+            let b = rest.as_bytes();
+            return !(b.len() >= 3
+                && b[0].is_ascii_alphabetic()
+                && b[1] == b':'
+                && (b[2] == b'\\' || b[2] == b'/'));
+        }
+        return true;
+    }
+    false
 }
 
 /// An exported file read back: the settings text with this PC's profile put in, and the Open / Save dialog choice when the file has
@@ -157,7 +181,12 @@ pub fn import_text(text: &str, profile: &str) -> Result<(String, Option<bool>), 
         for key in PROGRAM_KEYS {
             if let Some(val) = tbl.get(*key) {
                 let mut found = None;
-                fn scan(v: &toml::Value, found: &mut Option<String>, post_expansion: bool) {
+                fn scan(
+                    key: &str,
+                    v: &toml::Value,
+                    found: &mut Option<String>,
+                    post_expansion: bool,
+                ) {
                     if found.is_some() {
                         return;
                     }
@@ -167,6 +196,23 @@ pub fn import_text(text: &str, profile: &str) -> Result<(String, Option<bool>), 
                             if contains_remote_path(t) {
                                 *found = Some(t.to_string());
                             } else if post_expansion
+                                && !t.is_empty()
+                                && matches!(
+                                    key,
+                                    "git_path"
+                                        | "ide_path"
+                                        | "terminal_path"
+                                        | "text_editor_path"
+                                        | "quicklook_path"
+                                        | "app_icon"
+                                        | "theme_folder"
+                                        | "background_image"
+                                        | "dock_start_icon"
+                                )
+                                && let Err(e) = rf_win::drives::validate_local_disk_path(t)
+                            {
+                                *found = Some(format!("{t} ({e})"));
+                            } else if post_expansion
                                 && (t.len() >= 2
                                     && t.as_bytes()[0].is_ascii_alphabetic()
                                     && t.as_bytes()[1] == b':')
@@ -175,16 +221,16 @@ pub fn import_text(text: &str, profile: &str) -> Result<(String, Option<bool>), 
                                 *found = Some(format!("{t} ({e})"));
                             }
                         }
-                        toml::Value::Array(a) => {
-                            a.iter().for_each(|x| scan(x, found, post_expansion))
-                        }
-                        toml::Value::Table(sub) => {
-                            sub.values().for_each(|x| scan(x, found, post_expansion))
-                        }
+                        toml::Value::Array(a) => a
+                            .iter()
+                            .for_each(|x| scan(key, x, found, post_expansion)),
+                        toml::Value::Table(sub) => sub
+                            .values()
+                            .for_each(|x| scan(key, x, found, post_expansion)),
                         _ => {}
                     }
                 }
-                scan(val, &mut found, post_expansion);
+                scan(key, val, &mut found, post_expansion);
                 if let Some(bad) = found {
                     return Err(format!(
                         "Blocked remote/UNC path in imported setting '{key}': {bad}"
@@ -232,9 +278,10 @@ pub fn apply_import(
             false
         }
         Ok(new) => {
-            // Auto-snapshot current configuration BEFORE applying an import (Codex A10).
+            // Mandatory pre-import backup BEFORE mutating Settings or FILE_DIALOGS (A10).
             if let Err(e) = crate::backups::snapshot_now("pre-import") {
-                log::warn!("import settings: pre-import snapshot failed: {e}");
+                log::error!("import settings ABORTED: mandatory pre-import backup failed: {e}");
+                return false;
             }
             if let Some(want) = dialogs
                 && want != rf_win::dialog_reg::is_enabled(classes)

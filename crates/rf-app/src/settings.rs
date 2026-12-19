@@ -3006,12 +3006,19 @@ impl Settings {
         let text = match rf_core::read_config(&p) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return FileRead::Missing,
-            Err(e) => {
-                // unreadable (not UTF-8, locked): keep it aside rather than overwrite it
-                log::warn!("settings: {e}");
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                // genuinely invalid UTF-8 / damaged text: keep it aside rather than overwrite it
+                log::warn!("settings corrupt: {e}");
                 if set_aside_bad {
-                    rf_core::backup_corrupt(&p);
+                    if let Err(be) = rf_core::backup_corrupt_checked(&p) {
+                        log::error!("settings corrupt backup failed: {be}");
+                    }
                 }
+                return FileRead::Bad;
+            }
+            Err(e) => {
+                // Access denied / sharing violation / transient I/O: DO NOT move aside or treat as empty! (A11)
+                log::warn!("settings unreadable (preserved untouched): {e}");
                 return FileRead::Bad;
             }
         };

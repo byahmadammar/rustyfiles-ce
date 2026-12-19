@@ -248,15 +248,26 @@ impl TagStore {
 
     pub fn load(path: &Path) -> Self {
         let text = match crate::read_config(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Ok(t) => {
+                clear_unreadable_tag_path(path);
+                t
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                clear_unreadable_tag_path(path);
+                return Self::default();
+            }
             // Not valid text (a damaged file, not a passing lock): keep it aside like a bad JSON.
             Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-                crate::backup_corrupt(path);
+                if crate::backup_corrupt_checked(path).is_ok() {
+                    clear_unreadable_tag_path(path);
+                } else {
+                    mark_unreadable_tag_path(path);
+                }
                 return Self::default();
             }
             Err(e) => {
-                log::warn!("tags load {}: {e}", path.display());
+                log::warn!("tags load unreadable {}: {e}", path.display());
+                mark_unreadable_tag_path(path);
                 return Self::default();
             }
         };
@@ -268,7 +279,9 @@ impl TagStore {
             Err(_) => {
                 // Unreadable: keep it aside instead of letting the next save overwrite the
                 // user's tags with an empty store.
-                crate::backup_corrupt(path);
+                if crate::backup_corrupt_checked(path).is_err() {
+                    mark_unreadable_tag_path(path);
+                }
                 Self::default()
             }
         }
@@ -278,18 +291,31 @@ impl TagStore {
         static LOCK: parking_lot::Mutex<u64> = parking_lot::Mutex::new(0);
         let mut n = LOCK.lock();
         *n += 1;
-        // Fail-closed (Codex A11): back up any existing corrupt file before overwriting; abort if backup fails.
-        if path.is_file() {
-            let existing_corrupt = match crate::read_config(path) {
+        if is_unreadable_tag_path(path) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "tags file '{}' was unreadable when loaded; reload after restoring access before saving",
+                    path.display()
+                ),
+            ));
+        }
+        // Fail-closed (A11): probe `symlink_metadata`, refuse overwriting unreadable/locked files,
+        // and abort save if backing up a corrupt file fails.
+        match std::fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+            Ok(_) => match crate::read_config(path) {
                 Ok(t) => {
-                    serde_json::from_str::<TagStore>(t.trim_start_matches('\u{feff}')).is_err()
+                    if serde_json::from_str::<TagStore>(t.trim_start_matches('\u{feff}')).is_err() {
+                        crate::backup_corrupt_checked(path)?;
+                    }
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
-                Err(_) => false,
-            };
-            if existing_corrupt {
-                crate::backup_corrupt_checked(path)?;
-            }
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                    crate::backup_corrupt_checked(path)?;
+                }
+                Err(e) => return Err(e),
+            },
         }
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
@@ -300,6 +326,25 @@ impl TagStore {
         std::fs::write(&tmp, bytes)?;
         std::fs::rename(tmp, path)
     }
+}
+
+fn unreadable_tag_paths()
+-> &'static parking_lot::Mutex<std::collections::HashSet<PathBuf>> {
+    static SET: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+    SET.get_or_init(|| parking_lot::Mutex::new(std::collections::HashSet::new()))
+}
+
+fn mark_unreadable_tag_path(path: &Path) {
+    unreadable_tag_paths().lock().insert(path.to_path_buf());
+}
+
+fn clear_unreadable_tag_path(path: &Path) {
+    unreadable_tag_paths().lock().remove(path);
+}
+
+fn is_unreadable_tag_path(path: &Path) -> bool {
+    unreadable_tag_paths().lock().contains(path)
 }
 
 /// Whether the key `k` is the key `root` or lies under it (both as [`key`] makes them).

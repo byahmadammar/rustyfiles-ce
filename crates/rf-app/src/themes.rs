@@ -123,6 +123,10 @@ pub fn load(folder: &Path, name: &str) -> Theme {
         ..Default::default()
     };
     let file = folder.join("theme.toml");
+    if file.exists() && rf_win::drives::validate_local_disk_path(&file.to_string_lossy()).is_err() {
+        log::warn!("theme {name}: theme.toml failed local-disk validation; skipped");
+        return t;
+    }
     match std::fs::read(&file) {
         Ok(bytes) => match toml_text(&bytes) {
             Some(text) => match parse_colors(&text) {
@@ -137,12 +141,23 @@ pub fn load(folder: &Path, name: &str) -> Theme {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log::warn!("theme {name}: theme.toml: {e}"),
     }
-    for e in std::fs::read_dir(folder.join("icons"))
+    let icons_dir = folder.join("icons");
+    if icons_dir.exists()
+        && rf_win::drives::validate_local_disk_path(&icons_dir.to_string_lossy()).is_err()
+    {
+        log::warn!("theme {name}: icons directory failed local-disk validation; skipped");
+        return t;
+    }
+    for e in std::fs::read_dir(icons_dir)
         .into_iter()
         .flatten()
         .flatten()
     {
         let p = e.path();
+        if rf_win::drives::validate_local_disk_path(&p.to_string_lossy()).is_err() {
+            log::warn!("theme {name}: skipping non-local icon '{}'", p.display());
+            continue;
+        }
         let ext = p
             .extension()
             .map(|x| x.to_string_lossy().to_lowercase())

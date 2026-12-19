@@ -66,17 +66,34 @@ pub fn items(cx: &mut App) -> Vec<Bookmark> {
     cx.global::<Bookmarks>().0.clone()
 }
 
-/// Reads bookmarks from `path`, backing up unreadable/corrupt JSON via `rf_core::backup_corrupt`.
+static UNREADABLE_BOOKMARKS_PATHS: std::sync::LazyLock<
+    parking_lot::Mutex<std::collections::HashSet<PathBuf>>,
+> = std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::HashSet::new()));
+
+/// Reads bookmarks from `path`, distinguishing `NotFound`, corrupt data (`InvalidData`/bad JSON),
+/// and transient/access failures (`PermissionDenied`, sharing violation, I/O error).
+/// Never treats an unreadable existing file as a clean empty configuration (A11).
 pub(crate) fn load_from(path: &Path) -> Vec<Bookmark> {
     let text = match rf_core::read_config(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Ok(t) => {
+            UNREADABLE_BOOKMARKS_PATHS.lock().remove(path);
+            t
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            UNREADABLE_BOOKMARKS_PATHS.lock().remove(path);
+            return Vec::new();
+        }
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            rf_core::backup_corrupt(path);
+            if rf_core::backup_corrupt_checked(path).is_ok() {
+                UNREADABLE_BOOKMARKS_PATHS.lock().remove(path);
+            } else {
+                UNREADABLE_BOOKMARKS_PATHS.lock().insert(path.to_path_buf());
+            }
             return Vec::new();
         }
         Err(e) => {
-            log::warn!("bookmarks load {}: {e}", path.display());
+            log::warn!("bookmarks load unreadable {}: {e}", path.display());
+            UNREADABLE_BOOKMARKS_PATHS.lock().insert(path.to_path_buf());
             return Vec::new();
         }
     };
@@ -84,28 +101,45 @@ pub(crate) fn load_from(path: &Path) -> Vec<Bookmark> {
         Ok(v) => v,
         Err(e) => {
             log::warn!("bookmarks parse {}: {e}", path.display());
-            rf_core::backup_corrupt(path);
+            if rf_core::backup_corrupt_checked(path).is_err() {
+                UNREADABLE_BOOKMARKS_PATHS.lock().insert(path.to_path_buf());
+            }
             Vec::new()
         }
     }
 }
 
 /// Atomically writes bookmarks to `path` via a unique temp file + rename.
-/// Fail-closed (Codex A11): if an existing `bookmarks.json` on disk is corrupt/unparseable, backs it
-/// up via `backup_corrupt_checked` first and aborts the save if that backup fails.
+/// Fail-closed (A11):
+/// - Probes `symlink_metadata(path)` instead of `path.is_file()`.
+/// - Refuses to overwrite existing unreadable/locked/access-denied files.
+/// - Backs up corrupt files via `backup_corrupt_checked` and aborts if backup fails.
 pub(crate) fn save_to(path: &Path, list: &[Bookmark]) -> std::io::Result<()> {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    if path.is_file() {
-        let existing_corrupt = match rf_core::read_config(path) {
+    if UNREADABLE_BOOKMARKS_PATHS.lock().contains(path) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!(
+                "bookmarks file '{}' was unreadable when loaded; reload after restoring access before saving",
+                path.display()
+            ),
+        ));
+    }
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+        Ok(_) => match rf_core::read_config(path) {
             Ok(txt) => {
-                serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}')).is_err()
+                if serde_json::from_str::<Vec<Bookmark>>(txt.trim_start_matches('\u{feff}')).is_err()
+                {
+                    rf_core::backup_corrupt_checked(path)?;
+                }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
-            Err(_) => false,
-        };
-        if existing_corrupt {
-            rf_core::backup_corrupt_checked(path)?;
-        }
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                rf_core::backup_corrupt_checked(path)?;
+            }
+            Err(e) => return Err(e),
+        },
     }
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;

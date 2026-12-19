@@ -78,7 +78,7 @@ pub fn reset_privacy_dirs_ex(
     if delete_backups {
         let backups_dir = app_dir.join("backups");
         for snap in crate::backups::list_snapshots(&backups_dir) {
-            match std::fs::remove_dir_all(&snap) {
+            match crate::backups::remove_verified_snapshot(&snap) {
                 Ok(()) => out.cleared_backups += 1,
                 Err(e) => out.errors.push(format!("{}: {e}", snap.display())),
             }

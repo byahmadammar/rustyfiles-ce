@@ -1020,12 +1020,16 @@ pub fn dir_exists(url: &str) -> std::io::Result<bool> {
     })
 }
 
-/// Uploads an already-open local file handle directly to `remote_file_url` while streaming its
-/// SHA-256 digest and verifying `handle` identity/size/mtime did not change during reading.
-pub fn upload_file_handle_hashed(
+/// Uploads an already-open local file handle to `remote_file_url` using genuine exclusive
+/// staging (`OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE`, NEVER `TRUNCATE`)
+/// and non-clobbering SFTP v3 `SSH_FXP_RENAME` publication. Cleans up the staging file on any
+/// error, cancellation, local mutation, or target race, reporting cleanup errors honestly (A04).
+pub fn upload_file_handle_hashed_with_cancel(
     file: &mut std::fs::File,
     remote_file_url: &str,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> std::io::Result<([u8; 32], u64)> {
+    use russh_sftp::protocol::OpenFlags;
     use sha2::{Digest, Sha256};
     use std::io::Read;
     use tokio::io::AsyncWriteExt;
@@ -1034,38 +1038,97 @@ pub fn upload_file_handle_hashed(
     let f_ro: &std::fs::File = file;
     on_server(remote_file_url, async |sftp, path| {
         use std::io::Seek;
+        let (parent, leaf) = match path.rsplit_once('/') {
+            Some(("", n)) => ("/", n),
+            Some((p, n)) => (p, n),
+            None => ("/", path.as_str()),
+        };
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let stage = join(
+            parent,
+            &format!(".{leaf}.rfstage-{}-{ts:x}-{nonce:x}.part", std::process::id()),
+        );
+
         let mut reader = f_ro;
-        let _ = reader.seek(std::io::SeekFrom::Start(0));
+        reader.seek(std::io::SeekFrom::Start(0))?;
         let mut to = sftp
-            .create(path.as_str())
+            .open_with_flags(
+                stage.as_str(),
+                OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+            )
             .await
-            .map_err(|e| sftp_error("SFTP upload", &path, e))?;
+            .map_err(|e| sftp_error("SFTP exclusive stage", &stage, e))?;
         let mut hasher = Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
         let mut total = 0u64;
-        loop {
-            let n = reader.read(&mut buf)?;
-            if n == 0 {
-                break;
+        let stream_res = async {
+            loop {
+                if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Interrupted,
+                        "SFTP upload cancelled",
+                    ));
+                }
+                let n = reader.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+                total = total.saturating_add(n as u64);
+                to.write_all(&buf[..n])
+                    .await
+                    .map_err(|e| sftp_error("SFTP upload", &stage, e))?;
             }
-            hasher.update(&buf[..n]);
-            total = total.saturating_add(n as u64);
-            to.write_all(&buf[..n])
+            to.shutdown()
                 .await
-                .map_err(|e| sftp_error("SFTP upload", &path, e))?;
+                .map_err(|e| sftp_error("SFTP upload", &stage, e))?;
+            Ok(())
         }
-        to.shutdown()
-            .await
-            .map_err(|e| sftp_error("SFTP upload", &path, e))?;
-        let post = crate::remote::local_handle_stamp(f_ro)?;
+        .await;
+        drop(to);
+
+        let cleanup_err = async |primary: std::io::Error| -> std::io::Error {
+            match sftp.remove_file(stage.as_str()).await {
+                Ok(()) => primary,
+                Err(ce) => std::io::Error::new(
+                    primary.kind(),
+                    format!("{primary} (additionally failed cleaning remote stage '{stage}': {ce})"),
+                ),
+            }
+        };
+
+        if let Err(e) = stream_res {
+            return Err(cleanup_err(e).await);
+        }
+        let post = match crate::remote::local_handle_stamp(f_ro) {
+            Ok(p) => p,
+            Err(e) => return Err(cleanup_err(e).await),
+        };
         if post != pre || total != pre.byte_len {
-            return Err(std::io::Error::new(
+            return Err(cleanup_err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "local source file changed during SFTP upload",
-            ));
+            ))
+            .await);
+        }
+        // Standard SFTP v3 SSH_FXP_RENAME: atomic and strictly non-clobbering by protocol spec.
+        if let Err(e) = sftp.rename(stage.as_str(), path.as_str()).await {
+            return Err(cleanup_err(sftp_error("SFTP publish", &path, e)).await);
         }
         Ok((hasher.finalize().into(), total))
     })
+}
+
+/// Uploads an already-open local file handle directly to `remote_file_url` with exclusive staging.
+pub fn upload_file_handle_hashed(
+    file: &mut std::fs::File,
+    remote_file_url: &str,
+) -> std::io::Result<([u8; 32], u64)> {
+    upload_file_handle_hashed_with_cancel(file, remote_file_url, None)
 }
 
 /// Streams a remote SFTP file back to compute its SHA-256 digest (only when its size is at most
@@ -1154,25 +1217,50 @@ async fn put_tree(
 }
 
 async fn put(sftp: &SftpSession, local: &Path, remote: String) -> std::io::Result<()> {
+    use russh_sftp::protocol::OpenFlags;
     use tokio::io::AsyncWriteExt;
+    let (parent, leaf) = match remote.rsplit_once('/') {
+        Some(("", n)) => ("/", n),
+        Some((p, n)) => (p, n),
+        None => ("/", remote.as_str()),
+    };
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stage = join(parent, &format!(".{leaf}.rfstage-{}-{nonce:x}.part", std::process::id()));
     let mut from = std::fs::File::open(local)?;
     let mut to = sftp
-        .create(remote.as_str())
+        .open_with_flags(
+            stage.as_str(),
+            OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+        )
         .await
-        .map_err(|e| sftp_error("SFTP upload", &remote, e))?;
+        .map_err(|e| sftp_error("SFTP exclusive stage", &stage, e))?;
     let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = std::io::Read::read(&mut from, &mut buf)?;
-        if n == 0 {
-            break;
+    let stream_res = async {
+        loop {
+            let n = std::io::Read::read(&mut from, &mut buf)?;
+            if n == 0 {
+                break;
+            }
+            to.write_all(&buf[..n])
+                .await
+                .map_err(|e| sftp_error("SFTP upload", &stage, e))?;
         }
-        to.write_all(&buf[..n])
+        to.shutdown()
             .await
-            .map_err(|e| sftp_error("SFTP upload", &remote, e))?;
+            .map_err(|e| sftp_error("SFTP upload", &stage, e))
     }
-    to.shutdown()
-        .await
-        .map_err(|e| sftp_error("SFTP upload", &remote, e))
+    .await;
+    drop(to);
+    if let Err(e) = stream_res {
+        let _ = sftp.remove_file(stage.as_str()).await;
+        return Err(e);
+    }
+    if let Err(e) = sftp.rename(stage.as_str(), remote.as_str()).await {
+        let _ = sftp.remove_file(stage.as_str()).await;
+        return Err(sftp_error("SFTP publish", &remote, e));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

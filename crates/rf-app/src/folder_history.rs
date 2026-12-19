@@ -35,6 +35,7 @@ struct Store {
     /// Most recently visited first.
     visits: Vec<Visit>,
     loaded: bool,
+    unreadable_on_load: bool,
     save_pending: bool,
     /// The sidebar's recent folders, as listed last.
     listed: Vec<PathBuf>,
@@ -63,24 +64,31 @@ fn read_file() -> Vec<Visit> {
     read_file_from(&p)
 }
 
-pub(crate) fn read_file_from(path: &Path) -> Vec<Visit> {
+fn read_file_checked(path: &Path) -> Result<Vec<Visit>, std::io::Error> {
     let text = match rf_core::read_config(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-            rf_core::backup_corrupt(path);
-            return Vec::new();
+            rf_core::backup_corrupt_checked(path)?;
+            return Ok(Vec::new());
         }
-        Err(e) => {
-            log::warn!("folder history load {}: {e}", path.display());
-            return Vec::new();
-        }
+        Err(e) => return Err(e),
     };
     match serde_json::from_str::<Vec<Visit>>(text.trim_start_matches('\u{feff}')) {
-        Ok(v) => v,
+        Ok(v) => Ok(v),
         Err(e) => {
             log::warn!("folder history parse {}: {e}", path.display());
-            rf_core::backup_corrupt(path);
+            rf_core::backup_corrupt_checked(path)?;
+            Ok(Vec::new())
+        }
+    }
+}
+
+pub(crate) fn read_file_from(path: &Path) -> Vec<Visit> {
+    match read_file_checked(path) {
+        Ok(v) => v,
+        Err(e) => {
+            log::warn!("folder history load {}: {e}", path.display());
             Vec::new()
         }
     }
@@ -184,23 +192,46 @@ fn merge(a: Vec<Visit>, b: Vec<Visit>) -> Vec<Visit> {
     out
 }
 
+fn save_to_checked(path: &Path, incoming: &[Visit]) -> std::io::Result<()> {
+    let on_disk = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+        Ok(_) => read_file_checked(path)?,
+    };
+    let merged = merge(incoming.to_vec(), on_disk);
+    let json = serde_json::to_vec(&merged).map_err(std::io::Error::other)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let res = std::fs::write(&tmp, json).and_then(|()| std::fs::rename(&tmp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
 fn save() {
     let Some(path) = file() else { return };
-    // Fail-closed (Codex A11): abort save if an existing corrupt history file cannot be backed up first.
-    if path.is_file() {
-        let existing_corrupt = match rf_core::read_config(&path) {
-            Ok(t) => serde_json::from_str::<Vec<Visit>>(t.trim_start_matches('\u{feff}')).is_err(),
-            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => true,
-            Err(_) => false,
-        };
-        if existing_corrupt && let Err(e) = rf_core::backup_corrupt_checked(&path) {
-            log::error!("folder history save ABORTED: backup_corrupt_checked failed: {e}");
+    // Fail-closed (A11): never overwrite an unreadable/locked/access-denied history file.
+    let on_disk = match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => {
+            log::error!("folder history save ABORTED (stat failed): {e}");
+            STORE.lock().unreadable_on_load = true;
             return;
         }
-    }
-    // what another process wrote meanwhile is kept; the file is read before the lock is taken, so a visit never waits for the disk
-    let on_disk = read_file();
+        Ok(_) => match read_file_checked(&path) {
+            Ok(v) => v,
+            Err(e) => {
+                log::error!("folder history save ABORTED (read/backup failed): {e}");
+                STORE.lock().unreadable_on_load = true;
+                return;
+            }
+        },
+    };
     let mut st = STORE.lock();
+    st.unreadable_on_load = false;
     st.save_pending = false;
     take_in(&mut st, on_disk);
     let all = st.visits.clone();
@@ -211,9 +242,9 @@ fn save() {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    // written beside and moved over, so a crash mid-write cannot leave half a file
-    let tmp = path.with_extension("json.tmp");
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
     if let Err(e) = std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &path)) {
+        let _ = std::fs::remove_file(&tmp);
         log::warn!("folder history save: {e}");
     }
 }

@@ -2164,10 +2164,16 @@ fn is_os_special_root_entry(name: &str) -> bool {
     )
 }
 
+struct DiskSample {
+    children: Vec<(String, PathBuf, bool)>,
+    had_enum_or_meta_error: bool,
+}
+
 /// Samples up to `limit` readable immediate children `(name_lowercase, full_path, is_dir)` of `dir`
-/// on disk, preferring normal non-hidden/non-system items so Everything's optional hidden/system
-/// exclusions never trigger false partial-index detections on fully NTFS-indexed drives.
-fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<Vec<(String, PathBuf, bool)>> {
+/// on disk, preferring normal non-hidden/non-system items while explicitly recording ANY
+/// mid-enumeration or metadata error so callers NEVER return `ScopeCoverage::Complete` when
+/// enumeration was uncertain or incomplete (A18).
+fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<DiskSample> {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x0002;
     const FILE_ATTRIBUTE_SYSTEM: u32 = 0x0004;
@@ -2178,10 +2184,12 @@ fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<Vec<(String
     let mut normal = Vec::new();
     let mut hidden_fallback = Vec::new();
     let mut first_err: Option<std::io::Error> = None;
+    let mut had_enum_or_meta_error = false;
     for entry_res in rd {
         let entry = match entry_res {
             Ok(e) => e,
             Err(e) => {
+                had_enum_or_meta_error = true;
                 if first_err.is_none() {
                     first_err = Some(e);
                 }
@@ -2193,6 +2201,7 @@ fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<Vec<(String
             continue;
         }
         let Ok(meta) = entry.metadata() else {
+            had_enum_or_meta_error = true;
             continue;
         };
         let attrs = meta.file_attributes();
@@ -2217,14 +2226,18 @@ fn sample_disk_children(dir: &Path, limit: usize) -> std::io::Result<Vec<(String
     {
         return Err(e);
     }
-    if !normal.is_empty() {
-        Ok(normal)
+    let children = if !normal.is_empty() {
+        normal
     } else {
-        Ok(hidden_fallback)
-    }
+        hidden_fallback
+    };
+    Ok(DiskSample {
+        children,
+        had_enum_or_meta_error,
+    })
 }
 
-/// Transport-decoupled directory coverage evaluator (fail-closed on `read_dir` / IPC errors per Codex A18).
+/// Transport-decoupled directory coverage evaluator (fail-closed on `read_dir` / metadata / IPC errors per A18).
 fn evaluate_dir_coverage_with(
     dir: &Path,
     depth: usize,
@@ -2232,7 +2245,7 @@ fn evaluate_dir_coverage_with(
     query_any_under_prefix: &mut dyn FnMut(&Path) -> Result<bool, ()>,
     query_exact_item: &mut dyn FnMut(&Path) -> Result<bool, ()>,
 ) -> ScopeCoverage {
-    let sampled = match sample_disk_children(dir, 64) {
+    let sample = match sample_disk_children(dir, 64) {
         Ok(s) => s,
         Err(_) => {
             // NEVER report Complete when `read_dir` failed (e.g., permission denied / I/O error)!
@@ -2243,6 +2256,15 @@ fn evaluate_dir_coverage_with(
             };
         }
     };
+    if sample.had_enum_or_meta_error {
+        // Mid-enumeration or metadata error: NEVER claim Complete coverage; keep native fallback active!
+        return if query_any_under_prefix(dir).unwrap_or(false) {
+            ScopeCoverage::PartiallyIndexed
+        } else {
+            ScopeCoverage::Unindexed
+        };
+    }
+    let sampled = sample.children;
     if sampled.is_empty() {
         return ScopeCoverage::Complete;
     }

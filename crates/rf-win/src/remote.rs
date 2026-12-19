@@ -179,26 +179,13 @@ pub fn make_dir(dir_url: &str, name: &str) -> std::io::Result<()> {
     }
 }
 
-/// Makes an empty file `name` in `dir_url`. On SFTP uses exclusive create; on FTP pre-checks
-/// existence so existing remote files are never silently truncated.
+/// Makes an empty file `name` in `dir_url`. On SFTP uses exclusive `CREATE|EXCLUDE`; on FTP uses
+/// direct `FtpOpenFileW` + staged non-clobbering rename with ZERO `%TEMP%` staging (A04).
 pub fn new_file(dir_url: &str, name: &str) -> std::io::Result<()> {
     if is_sftp(dir_url) {
         return sftp::new_file(dir_url, name);
     }
-    let target_url = ftp::child_url(dir_url, name);
-    if ftp::exists(&target_url)? {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            format!("remote file already exists: {target_url}"),
-        ));
-    }
-    let tmp = std::env::temp_dir().join(format!("rustyfiles-new-{}", std::process::id()));
-    std::fs::create_dir_all(&tmp)?;
-    let file = tmp.join(name);
-    std::fs::write(&file, b"")?;
-    let r = ftp::upload(&file, dir_url);
-    let _ = std::fs::remove_file(&file);
-    r
+    ftp::create_empty_file_exclusive(dir_url, name)
 }
 
 /// Checks whether a remote file or folder exists at `url`.

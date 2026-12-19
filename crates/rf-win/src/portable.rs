@@ -45,13 +45,19 @@ pub fn data_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// The portable copy's own launcher, `<root>\rustyfiles.exe`: Velopack's stub beside `current\`, which an update leaves where it is.
-/// `None` for an installed copy, or a portable folder without one.
+/// The portable copy's own launcher: prefers `<root>\rustyfiles.exe` (Velopack stub) and falls
+/// back to `<root>\current\rustyfiles-launcher.exe` (CE Portable Beta layout with
+/// `Launch_RustyFiles_Portable.cmd`). `None` for an installed copy.
 pub fn launcher() -> Option<PathBuf> {
     data_dir()?;
     let exe = std::env::current_exe().ok()?;
-    let stub = exe.parent()?.parent()?.join(exe.file_name()?);
-    stub.is_file().then_some(stub)
+    let current = exe.parent()?;
+    let stub = current.parent()?.join(exe.file_name()?);
+    if stub.is_file() {
+        return Some(stub);
+    }
+    let ce_launcher = current.join("rustyfiles-launcher.exe");
+    ce_launcher.is_file().then_some(ce_launcher)
 }
 
 /// Gives a window of the portable copy what the taskbar pins: the launcher ([`launcher`]), not the running program.

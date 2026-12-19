@@ -9485,7 +9485,9 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
                 L::Sparkles,
                 t!("Beta sürümlerini de al"),
                 Some(
-                    if crate::installer::is_beta(env!("CARGO_PKG_VERSION")) && !s.beta_updates {
+                    if crate::installer::is_beta(crate::installer::CE_APP_VERSION)
+                        && !s.beta_updates
+                    {
                         t!(
                             "Bu kopya bir beta sürümüdür: anahtar kapalıyken de sonraki betaları alır, kararlı sürüm çıkınca ona geçer."
                         )

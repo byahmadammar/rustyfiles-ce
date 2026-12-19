@@ -788,6 +788,9 @@ pub fn list_inside(archive: &Path, inner: &Path) -> anyhow::Result<Vec<Entry>> {
 
 /// Where items opened or copied out of archives are extracted.
 pub(crate) fn temp_root() -> PathBuf {
+    if let Some(portable_data) = rf_win::portable::data_dir() {
+        return portable_data.join("cache").join("archive_preview");
+    }
     std::env::temp_dir().join("rustyfiles-arsiv")
 }
 

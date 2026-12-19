@@ -465,7 +465,13 @@ pub struct ManualReleaseCheck {
     pub settings_backup: Option<std::path::PathBuf>,
 }
 
-/// Strict RFC SemVer 2.0.0 version parser/comparator (Codex A15: zero `Cargo.lock` changes).
+/// Authoritative Community Enhanced product version (keeps locked `Cargo.toml` at `"1.3.0"`
+/// so `--locked --offline` builds retain `Cargo.lock` parity, A15).
+pub const CE_APP_VERSION: &str = "1.3.0-ce.2";
+
+/// Strict RFC SemVer 2.0.0 version parser/comparator with explicit CE beta tag normalization (A15):
+/// - Rejects leading zeros in `major`, `minor`, `patch`, and numeric prerelease identifiers.
+/// - Normalizes `ce-1.3.0-beta.N` == `1.3.0-ce.N` so `1.3.0-ce.1 < 1.3.0-ce.2 < 1.3.0-ce.3 < 1.3.0`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CeSemVer {
     pub major: u64,
@@ -474,14 +480,25 @@ pub struct CeSemVer {
     pub prerelease: Vec<String>,
 }
 
+fn has_leading_zero_digits(s: &str) -> bool {
+    s.len() > 1 && s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+}
+
 impl CeSemVer {
     pub fn parse(raw: &str) -> Result<Self, String> {
         let mut s = raw.trim();
-        if let Some(rest) = s.strip_prefix("ce-") {
+        let had_ce_prefix = if let Some(rest) = s.strip_prefix("ce-") {
             s = rest;
-        }
+            true
+        } else {
+            false
+        };
         if let Some(rest) = s.strip_prefix('v').or_else(|| s.strip_prefix('V')) {
             s = rest;
+        }
+        // Reject double prefixes (`vv1.3.0`) or empty post-prefix strings.
+        if s.is_empty() || s.starts_with('v') || s.starts_with('V') {
+            return Err(format!("invalid SemVer tag: '{raw}'"));
         }
         // Strip optional build metadata (`+...`) per SemVer 2.0.0 §10.
         let s = s.split('+').next().unwrap_or(s);
@@ -491,9 +508,9 @@ impl CeSemVer {
         };
         let parts: Vec<&str> = core.split('.').collect();
         if parts.len() != 3
-            || parts
-                .iter()
-                .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+            || parts.iter().any(|p| {
+                p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) || has_leading_zero_digits(p)
+            })
         {
             return Err(format!("invalid SemVer tag: '{raw}'"));
         }
@@ -506,7 +523,7 @@ impl CeSemVer {
         let patch = parts[2]
             .parse::<u64>()
             .map_err(|_| format!("invalid patch version: '{raw}'"))?;
-        let prerelease = match pre {
+        let mut prerelease = match pre {
             None => Vec::new(),
             Some(p) if p.is_empty() => {
                 return Err(format!("empty prerelease identifier in '{raw}'"));
@@ -514,13 +531,23 @@ impl CeSemVer {
             Some(p) => {
                 let ids: Vec<String> = p.split('.').map(str::to_string).collect();
                 if ids.iter().any(|id| {
-                    id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    id.is_empty()
+                        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                        || has_leading_zero_digits(id)
                 }) {
                     return Err(format!("invalid prerelease identifier in '{raw}'"));
                 }
                 ids
             }
         };
+        // Normalize project GitHub tag convention: `ce-1.3.0-beta.<N>` <-> `1.3.0-ce.<N>`.
+        if had_ce_prefix
+            && prerelease.len() == 2
+            && prerelease[0].eq_ignore_ascii_case("beta")
+            && prerelease[1].bytes().all(|b| b.is_ascii_digit())
+        {
+            prerelease[0] = "ce".to_string();
+        }
         Ok(Self {
             major,
             minor,
@@ -586,6 +613,65 @@ pub fn evaluate_ce_release_tag(
     Ok(cand > cur)
 }
 
+/// Evaluates a GitHub Releases API JSON response (single release object OR array of releases)
+/// offline against `current_version` and channel selection `allow_prerelease` (A15).
+pub fn evaluate_ce_releases_feed_json(
+    json_body: &str,
+    current_version: &str,
+    allow_prerelease: bool,
+) -> Result<ManualReleaseCheck, String> {
+    let cur = CeSemVer::parse(current_version)?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(json_body).map_err(|e| format!("Invalid release JSON: {e}"))?;
+    let candidates: Vec<&serde_json::Value> = if let Some(arr) = parsed.as_array() {
+        arr.iter().collect()
+    } else {
+        vec![&parsed]
+    };
+    let mut best: Option<(CeSemVer, String, String)> = None;
+    for rel in candidates {
+        if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let Some(tag) = rel
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            continue;
+        };
+        let Ok(ver) = CeSemVer::parse(tag) else {
+            continue;
+        };
+        let api_pre = rel
+            .get("prerelease")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if (api_pre || ver.is_prerelease()) && !allow_prerelease {
+            continue;
+        }
+        let url = rel
+            .get("html_url")
+            .and_then(|v| v.as_str())
+            .filter(|u| u.starts_with(CE_RELEASES_PAGE_URL))
+            .unwrap_or(CE_RELEASES_PAGE_URL)
+            .to_string();
+        if best.as_ref().is_none_or(|(b, _, _)| ver > *b) {
+            best = Some((ver, tag.to_string(), url));
+        }
+    }
+    let Some((best_ver, latest_tag, release_url)) = best else {
+        return Err("No valid matching release found for selected channel".into());
+    };
+    Ok(ManualReleaseCheck {
+        latest_tag,
+        release_url,
+        is_newer: best_ver > cur,
+        settings_backup: None,
+    })
+}
+
 /// Performs an opt-in manual release check against GitHub Releases for `byahmadammar/rustyfiles-ce`,
 /// taking a rolling snapshot of `settings.toml` first. Uses strict SemVer 2.0.0 ordering (`>`),
 /// never downloads or installs unsigned binaries.
@@ -604,8 +690,13 @@ pub fn check_ce_release_manual_for_channel(
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .into();
+    let url = if allow_prerelease {
+        "https://api.github.com/repos/byahmadammar/rustyfiles-ce/releases?per_page=20"
+    } else {
+        CE_RELEASES_API_URL
+    };
     let body = agent
-        .get(CE_RELEASES_API_URL)
+        .get(url)
         .header("User-Agent", "RustyFilesCE")
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -613,35 +704,14 @@ pub fn check_ce_release_manual_for_channel(
         .body_mut()
         .read_to_string()
         .map_err(|e| format!("Failed reading release metadata: {e}"))?;
-    let json: serde_json::Value =
-        serde_json::from_str(&body).map_err(|e| format!("Invalid release JSON: {e}"))?;
-    let latest_tag = json
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if latest_tag.is_empty() {
-        return Err("Release response did not contain a tag_name".into());
-    }
-    let release_url = json
-        .get("html_url")
-        .and_then(|v| v.as_str())
-        .filter(|u| u.starts_with(CE_RELEASES_PAGE_URL))
-        .unwrap_or(CE_RELEASES_PAGE_URL)
-        .to_string();
-    let current = env!("CARGO_PKG_VERSION");
-    let is_newer = evaluate_ce_release_tag(current, &latest_tag, allow_prerelease)?;
-    Ok(ManualReleaseCheck {
-        latest_tag,
-        release_url,
-        is_newer,
-        settings_backup,
-    })
+    let mut res = evaluate_ce_releases_feed_json(&body, CE_APP_VERSION, allow_prerelease)?;
+    res.settings_backup = settings_backup;
+    Ok(res)
 }
 
 pub fn check_ce_release_manual() -> Result<ManualReleaseCheck, String> {
-    check_ce_release_manual_for_channel(false)
+    let allow_beta = BETAS.load(std::sync::atomic::Ordering::Relaxed);
+    check_ce_release_manual_for_channel(allow_beta)
 }
 
 /// Runs the opt-in manual CE release check and updates the UI state without ever downloading or installing unsigned binaries.
@@ -1035,7 +1105,7 @@ fn manager_and_feed() -> Option<(UpdateManager, String)> {
     let repo = configured_update_feed()?;
     let betas = takes_betas(
         BETAS.load(std::sync::atomic::Ordering::Relaxed),
-        env!("CARGO_PKG_VERSION"),
+        CE_APP_VERSION,
     );
     let um = UpdateManager::new(GithubSource::new(&repo, None, betas), None, None).ok()?;
     Some((um, repo))
@@ -1071,7 +1141,7 @@ pub fn version() -> String {
     V.get_or_init(|| {
         manager()
             .map(|m| m.get_current_version_as_string())
-            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+            .unwrap_or_else(|| CE_APP_VERSION.to_string())
     })
     .clone()
 }

@@ -513,6 +513,7 @@ pub(crate) fn create_staging_rfpart(wanted: &Path) -> io::Result<(File, PathBuf)
 /// - When `over` is `false`, uses non-replacing atomic `move_file_ex` retrying with numbered siblings
 ///   so existing files are NEVER overwritten. Returns `Ok(renamed)`.
 /// Removes `part` on any error.
+#[allow(dead_code)]
 pub(crate) fn commit_staged_rfpart_checked(
     part: &Path,
     wanted: &Path,
@@ -589,6 +590,7 @@ pub(crate) fn commit_staged_rfpart_with_ctx(
     res
 }
 
+#[allow(dead_code)]
 pub(crate) fn commit_staged_rfpart(
     part: &Path,
     wanted: &Path,
@@ -2477,9 +2479,13 @@ pub(crate) fn put_over_with_recovery(
             orig_info.nFileIndexHigh,
             orig_info.nFileIndexLow,
         );
-        if let Some(exp) = expected_id
-            && actual_id != exp
-        {
+        let Some(exp) = expected_id else {
+            anyhow::bail!(
+                "Refusing unapproved overwrite of existing file '{}' without verified target identity; original preserved",
+                old.display()
+            );
+        };
+        if actual_id != exp {
             anyhow::bail!(
                 "Overwrite target '{}' changed identity before commit; original preserved",
                 old.display()
@@ -2659,6 +2665,7 @@ pub(crate) fn put_over_with_recovery(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn put_over_checked(
     new: &Path,
     old: &Path,
@@ -2673,6 +2680,7 @@ pub(crate) fn put_over_checked(
     )
 }
 
+#[allow(dead_code)]
 pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
     put_over_checked(new, old, None)
 }

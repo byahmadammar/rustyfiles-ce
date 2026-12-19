@@ -8,10 +8,10 @@ use std::path::Path;
 use rf_core::Entry;
 use windows::Win32::Networking::WinInet::{
     FTP_TRANSFER_TYPE_BINARY, FtpCreateDirectoryW, FtpDeleteFileW, FtpFindFirstFileW, FtpGetFileW,
-    FtpPutFileW, FtpRemoveDirectoryW, FtpRenameFileW, FtpSetCurrentDirectoryW,
+    FtpOpenFileW, FtpRemoveDirectoryW, FtpRenameFileW, FtpSetCurrentDirectoryW,
     INTERNET_DEFAULT_FTP_PORT, INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_PASSIVE,
     INTERNET_FLAG_RELOAD, INTERNET_OPEN_TYPE_PRECONFIG, INTERNET_SERVICE_FTP, InternetCloseHandle,
-    InternetConnectW, InternetFindNextFileW, InternetOpenW,
+    InternetConnectW, InternetFindNextFileW, InternetOpenW, InternetReadFile, InternetWriteFile,
 };
 use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
 use windows::core::PCWSTR;
@@ -202,99 +202,283 @@ pub fn dir_exists(url: &str) -> std::io::Result<bool> {
         .any(|e| e.name.as_ref() == name && e.is_dir()))
 }
 
-/// Streams an already-open local file handle into a private temporary file while hashing its
-/// bytes with SHA-256, verifies the source handle did not change during the read, uploads that
-/// snapshot via `FtpPutFileW`, and removes the temporary staging file.
-pub fn upload_file_handle_hashed(
+/// Policy controlling plain FTP upload publication safety (A04).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FtpPublishPolicy {
+    /// Rejects automatic publication on plain FTP when atomic non-clobbering `RNTO` is not
+    /// guaranteed by the server capability list (preserves local source untouched).
+    RejectUnguaranteedAutomatic,
+    /// Stages to a unique `.rfstage-*.part` sibling, strictly checks parent absence before and
+    /// after streaming, and publishes via `FtpRenameFileW` (never `STOR` directly onto target).
+    StageAndNonClobberRename,
+}
+
+fn split_parent_leaf(path: &str) -> (&str, &str) {
+    match path.rsplit_once('/') {
+        Some(("", n)) => ("/", n),
+        Some((p, n)) => (p, n),
+        None => ("/", path),
+    }
+}
+
+fn stage_remote_path(parent: &str, target_name: &str) -> String {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let stage_name = format!(
+        ".{target_name}.rfstage-{}-{ts:x}-{nonce:x}.part",
+        std::process::id()
+    );
+    join(parent, &stage_name)
+}
+
+/// Streams an already-open local file handle DIRECTLY over WinINet `FtpOpenFileW` +
+/// `InternetWriteFile` (ZERO bytes written to global `%TEMP%`!) into a unique sibling
+/// `.rfstage-*.part`, verifies local handle immutability and target absence before renaming,
+/// and cleans up the remote staging file on any failure or cancellation (A04).
+pub fn upload_file_handle_hashed_with_policy(
     file: &mut std::fs::File,
     remote_file_url: &str,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    policy: FtpPublishPolicy,
 ) -> std::io::Result<([u8; 32], u64)> {
     use sha2::{Digest, Sha256};
-    use std::io::{Read, Write};
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    use std::io::{Read, Seek, SeekFrom};
+    const GENERIC_WRITE_RAW: u32 = 0x4000_0000;
 
     let u = parsed(remote_file_url)?;
+    if u.path == "/" {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "cannot upload a file onto FTP root '/'",
+        ));
+    }
+    let (parent, target_name) = split_parent_leaf(&u.path);
+    safe_leaf_name(target_name)?;
     let pre = crate::remote::local_handle_stamp(file)?;
-    let nonce = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = std::env::temp_dir().join(format!("rf-ftp-stage-{}-{nonce}.tmp", std::process::id()));
-    let mut stage = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)?;
+    file.seek(SeekFrom::Start(0))?;
+
+    let (_s, conn) = connect(&u)?;
+    // Fail closed if parent listing errors; never treat error as target absence!
+    let pre_entries = list_on(&conn, parent)?;
+    if pre_entries.iter().any(|e| e.name.as_ref() == target_name) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("remote target already exists: {remote_file_url}"),
+        ));
+    }
+    if policy == FtpPublishPolicy::RejectUnguaranteedAutomatic {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "plain FTP does not guarantee atomic non-clobbering RNTO publication across concurrent writers; local source preserved (use SFTP for exclusive CREATE|EXCLUDE)",
+        ));
+    }
+
+    let stage_path = stage_remote_path(parent, target_name);
+    let stage_leaf = split_parent_leaf(&stage_path).1;
+    if pre_entries.iter().any(|e| e.name.as_ref() == stage_leaf) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("remote staging collision: {stage_path}"),
+        ));
+    }
+
+    let stage_w = wide(&stage_path);
+    let xfer = Handle(unsafe {
+        FtpOpenFileW(
+            conn.0,
+            PCWSTR(stage_w.as_ptr()),
+            GENERIC_WRITE_RAW,
+            windows::Win32::Networking::WinInet::FTP_FLAGS(
+                FTP_TRANSFER_TYPE_BINARY.0 | INTERNET_FLAG_RELOAD,
+            ),
+            None,
+        )
+    });
+    if xfer.0.is_null() {
+        return Err(last_err(crate::tr::tr("FTP yükleme")));
+    }
+
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
-    let copy_res = (|| -> std::io::Result<()> {
+    let stream_res = (|| -> std::io::Result<()> {
         loop {
+            if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "FTP upload cancelled",
+                ));
+            }
             let n = file.read(&mut buf)?;
             if n == 0 {
                 break;
             }
+            let mut offset = 0usize;
+            while offset < n {
+                let mut written: u32 = 0;
+                let chunk = &buf[offset..n];
+                unsafe {
+                    InternetWriteFile(
+                        xfer.0,
+                        chunk.as_ptr().cast(),
+                        chunk.len() as u32,
+                        &mut written,
+                    )
+                }
+                .map_err(|e| failed(crate::tr::tr("FTP yükleme"), e))?;
+                if written == 0 {
+                    return Err(std::io::Error::other(
+                        "InternetWriteFile made zero progress during FTP upload",
+                    ));
+                }
+                offset += written as usize;
+            }
             hasher.update(&buf[..n]);
-            stage.write_all(&buf[..n])?;
             total = total.saturating_add(n as u64);
         }
-        stage.sync_data()?;
         Ok(())
     })();
-    drop(stage);
-    if let Err(e) = copy_res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+    // Close data handle BEFORE issuing control-channel commands (`FtpDeleteFileW` / `list_on` / `FtpRenameFileW`).
+    drop(xfer);
+
+    let cleanup_stage = |conn: &Handle, primary_err: std::io::Error| -> std::io::Error {
+        let del_res = unsafe { FtpDeleteFileW(conn.0, PCWSTR(stage_w.as_ptr())) };
+        match del_res {
+            Ok(()) => primary_err,
+            Err(de) => std::io::Error::new(
+                primary_err.kind(),
+                format!(
+                    "{primary_err} (additionally failed cleaning up remote staging file '{stage_path}': {})",
+                    describe(std::io::Error::from_raw_os_error(de.code().0 & 0xFFFF))
+                ),
+            ),
+        }
+    };
+
+    if let Err(e) = stream_res {
+        return Err(cleanup_stage(&conn, e));
     }
     let post = match crate::remote::local_handle_stamp(file) {
         Ok(p) => p,
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
+        Err(e) => return Err(cleanup_stage(&conn, e)),
     };
     if post != pre || total != pre.byte_len {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "local source file changed during FTP upload",
+        return Err(cleanup_stage(
+            &conn,
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "local source file changed during FTP upload",
+            ),
         ));
     }
-    let upload_res = (|| -> std::io::Result<()> {
-        let (_s, conn) = connect(&u)?;
-        let remote = wide(&u.path);
-        let l = wide(&tmp);
-        unsafe {
-            FtpPutFileW(
-                conn.0,
-                PCWSTR(l.as_ptr()),
-                PCWSTR(remote.as_ptr()),
-                FTP_TRANSFER_TYPE_BINARY,
-                None,
-            )
-        }
-        .map_err(|e| {
-            std::io::Error::other(crate::tr::tr("FTP yükleme: {error}").replace(
-                "{error}",
-                &describe(std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF)),
-            ))
-        })
-    })();
-    let _ = std::fs::remove_file(&tmp);
-    upload_res?;
+    let post_entries = match list_on(&conn, parent) {
+        Ok(es) => es,
+        Err(e) => return Err(cleanup_stage(&conn, e)),
+    };
+    if post_entries.iter().any(|e| e.name.as_ref() == target_name) {
+        return Err(cleanup_stage(
+            &conn,
+            std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                format!("remote target appeared during FTP upload; publication aborted: {remote_file_url}"),
+            ),
+        ));
+    }
+    let final_w = wide(&u.path);
+    if let Err(e) = unsafe {
+        FtpRenameFileW(conn.0, PCWSTR(stage_w.as_ptr()), PCWSTR(final_w.as_ptr()))
+    } {
+        return Err(cleanup_stage(
+            &conn,
+            failed(crate::tr::tr("FTP yükleme"), e),
+        ));
+    }
     Ok((hasher.finalize().into(), total))
 }
 
-/// Computes the SHA-256 of a remote FTP file by reading it back into a temporary local file,
-/// only if its listed size is at most `max_bytes`. Returns `Ok(None)` when size is unknown or
-/// exceeds `max_bytes`.
+/// Streams an already-open local file handle directly over FTP without touching global `%TEMP%`.
+pub fn upload_file_handle_hashed(
+    file: &mut std::fs::File,
+    remote_file_url: &str,
+) -> std::io::Result<([u8; 32], u64)> {
+    upload_file_handle_hashed_with_policy(
+        file,
+        remote_file_url,
+        None,
+        FtpPublishPolicy::StageAndNonClobberRename,
+    )
+}
+
+/// Creates a 0-byte empty remote file directly via `FtpOpenFileW` + staged `FtpRenameFileW`
+/// without creating any file in global `%TEMP%` (A04).
+pub fn create_empty_file_exclusive(dir_url: &str, name: &str) -> std::io::Result<()> {
+    safe_leaf_name(name)?;
+    let target_url = child_url(dir_url, name);
+    let u = parsed(&target_url)?;
+    let (parent, target_name) = split_parent_leaf(&u.path);
+    let (_s, conn) = connect(&u)?;
+    if list_on(&conn, parent)?
+        .iter()
+        .any(|e| e.name.as_ref() == target_name)
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("remote file already exists: {target_url}"),
+        ));
+    }
+    let stage_path = stage_remote_path(parent, target_name);
+    let stage_w = wide(&stage_path);
+    const GENERIC_WRITE_RAW: u32 = 0x4000_0000;
+    let xfer = Handle(unsafe {
+        FtpOpenFileW(
+            conn.0,
+            PCWSTR(stage_w.as_ptr()),
+            GENERIC_WRITE_RAW,
+            windows::Win32::Networking::WinInet::FTP_FLAGS(
+                FTP_TRANSFER_TYPE_BINARY.0 | INTERNET_FLAG_RELOAD,
+            ),
+            None,
+        )
+    });
+    if xfer.0.is_null() {
+        return Err(last_err(crate::tr::tr("FTP yükleme")));
+    }
+    drop(xfer);
+    if list_on(&conn, parent)?
+        .iter()
+        .any(|e| e.name.as_ref() == target_name)
+    {
+        let _ = unsafe { FtpDeleteFileW(conn.0, PCWSTR(stage_w.as_ptr())) };
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!("remote file appeared concurrently: {target_url}"),
+        ));
+    }
+    let final_w = wide(&u.path);
+    if let Err(e) = unsafe {
+        FtpRenameFileW(conn.0, PCWSTR(stage_w.as_ptr()), PCWSTR(final_w.as_ptr()))
+    } {
+        let _ = unsafe { FtpDeleteFileW(conn.0, PCWSTR(stage_w.as_ptr())) };
+        return Err(failed(crate::tr::tr("FTP yükleme"), e));
+    }
+    Ok(())
+}
+
+/// Computes the SHA-256 of a remote FTP file by streaming directly via WinINet `FtpOpenFileW` +
+/// `InternetReadFile` into memory (ZERO bytes written to global `%TEMP%`, A04!).
+/// Returns `Ok(None)` when size is unknown or exceeds `max_bytes`.
 pub fn remote_file_sha256(url: &str, max_bytes: u64) -> std::io::Result<Option<[u8; 32]>> {
     use sha2::{Digest, Sha256};
+    const GENERIC_READ_RAW: u32 = 0x8000_0000;
+
     let u = parsed(url)?;
     if u.path == "/" {
         return Ok(None);
     }
-    let (parent, name) = match u.path.rsplit_once('/') {
-        Some(("", n)) => ("/", n),
-        Some((p, n)) => (p, n),
-        None => ("/", u.path.as_str()),
-    };
+    let (parent, name) = split_parent_leaf(&u.path);
     let (_s, conn) = connect(&u)?;
     let entries = list_on(&conn, parent)?;
     let Some(entry) = entries
@@ -309,50 +493,40 @@ pub fn remote_file_sha256(url: &str, max_bytes: u64) -> std::io::Result<Option<[
     if entry.size > max_bytes {
         return Ok(None);
     }
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let tmp =
-        std::env::temp_dir().join(format!("rf-ftp-verify-{}-{nonce}.tmp", std::process::id()));
     let remote = wide(&u.path);
-    let local = wide(&tmp);
-    let get_res = unsafe {
-        FtpGetFileW(
+    let xfer = Handle(unsafe {
+        FtpOpenFileW(
             conn.0,
             PCWSTR(remote.as_ptr()),
-            PCWSTR(local.as_ptr()),
-            false,
-            0,
-            FTP_TRANSFER_TYPE_BINARY.0 | INTERNET_FLAG_RELOAD,
+            GENERIC_READ_RAW,
+            windows::Win32::Networking::WinInet::FTP_FLAGS(
+                FTP_TRANSFER_TYPE_BINARY.0 | INTERNET_FLAG_RELOAD,
+            ),
             None,
         )
-    };
-    if let Err(e) = get_res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(failed(crate::tr::tr("FTP indirme"), e));
+    });
+    if xfer.0.is_null() {
+        return Err(last_err(crate::tr::tr("FTP indirme")));
     }
-    let digest = (|| -> std::io::Result<[u8; 32]> {
-        let mut f = std::fs::File::open(&tmp)?;
-        let mut hasher = Sha256::new();
-        let mut buf = [0u8; 64 * 1024];
-        let mut total = 0u64;
-        loop {
-            let n = std::io::Read::read(&mut f, &mut buf)?;
-            if n == 0 {
-                break;
-            }
-            total = total.saturating_add(n as u64);
-            if total > max_bytes {
-                return Err(std::io::Error::other(
-                    "remote file grew past verification limit",
-                ));
-            }
-            hasher.update(&buf[..n]);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let mut read: u32 = 0;
+        unsafe { InternetReadFile(xfer.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read) }
+            .map_err(|e| failed(crate::tr::tr("FTP indirme"), e))?;
+        if read == 0 {
+            break;
         }
-        Ok(hasher.finalize().into())
-    })();
-    let _ = std::fs::remove_file(&tmp);
-    digest.map(Some)
+        total = total.saturating_add(read as u64);
+        if total > max_bytes {
+            return Err(std::io::Error::other(
+                "remote file grew past verification limit",
+            ));
+        }
+        hasher.update(&buf[..read as usize]);
+    }
+    Ok(Some(hasher.finalize().into()))
 }
 
 fn parsed(url: &str) -> std::io::Result<FtpUrl> {
@@ -664,7 +838,7 @@ pub fn download(url: &str, dest: &Path) -> std::io::Result<()> {
 
 /// Uploads a local file into the remote directory `dir_url`.
 pub fn upload(local: &Path, dir_url: &str) -> std::io::Result<()> {
-    let u = FtpUrl::parse(dir_url).ok_or_else(|| {
+    let _u = FtpUrl::parse(dir_url).ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             crate::tr::tr("geçersiz FTP adresi"),
@@ -676,29 +850,9 @@ pub fn upload(local: &Path, dir_url: &str) -> std::io::Result<()> {
             crate::tr::tr("dosya adı yok"),
         )
     })?;
-    let (_s, conn) = connect(&u)?;
-    let remote_path = if u.path == "/" {
-        format!("/{}", name.to_string_lossy())
-    } else {
-        format!("{}/{}", u.path, name.to_string_lossy())
-    };
-    let remote = wide(&remote_path);
-    let l = wide(local);
-    unsafe {
-        FtpPutFileW(
-            conn.0,
-            PCWSTR(l.as_ptr()),
-            PCWSTR(remote.as_ptr()),
-            FTP_TRANSFER_TYPE_BINARY,
-            None,
-        )
-    }
-    .map_err(|e| {
-        std::io::Error::other(crate::tr::tr("FTP yükleme: {error}").replace(
-            "{error}",
-            &describe(std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF)),
-        ))
-    })
+    let target_url = child_url(dir_url, &name.to_string_lossy());
+    let mut f = std::fs::File::open(local)?;
+    upload_file_handle_hashed(&mut f, &target_url).map(|_| ())
 }
 
 #[cfg(test)]
