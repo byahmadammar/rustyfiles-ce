@@ -1,4 +1,4 @@
-# Third-Party Notices (`RustyFiles Community Enhanced v1.3.0-ce.1`)
+# Third-Party Notices (`RustyFiles Community Enhanced v1.3.0-ce.2`)
 
 > Generated offline from locked `Cargo.lock` (`sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`) for `x86_64-pc-windows-msvc`.
 
@@ -45,7 +45,7 @@ Pursuant to **Section 3.2 of the Mozilla Public License, v. 2.0 (`MPL-2.0`)**, t
 
 You may obtain the exact corresponding **Source Code Form** of every shipped `MPL-2.0` component at no charge in any of three ways:
 
-1. **Directly Inside the Portable `.zip` Bundle (Offline, Zero Network Required)**: Every exact `.crate` source tarball (`gzip`-compressed POSIX `tar`) is included inside `RustyFiles-CE-v1.3.0-Portable/third_party_source/mpl-2.0/<crate>-<version>.crate` and listed in `SHA256.txt` (extract with `tar -xzf third_party_source/mpl-2.0/<crate>-<version>.crate`).
+1. **Directly Inside the Portable `.zip` Bundle (Offline, Zero Network Required)**: Every exact `.crate` source tarball (`gzip`-compressed POSIX `tar`) is included inside `RustyFiles-CE-v1.3.0-ce.2-Portable/third_party_source/mpl-2.0/<crate>-<version>.crate` and listed in `SHA256.txt` (extract with `tar -xzf third_party_source/mpl-2.0/<crate>-<version>.crate`).
 2. **Via Cargo Locked Fetch**: From this repository's source tree (`Cargo.lock` `sha256:dd45d8a1e72c908ff2728fb74578b3a8bb6b12f992ed07f3d55daee55a28c9d5`), run `cargo fetch --locked`, which downloads and cryptographically verifies each crate's exact SHA-256 digest into `$CARGO_HOME/registry/cache/`.
 3. **Direct Canonical Archive & Upstream Repository URLs**:
 

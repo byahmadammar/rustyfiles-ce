@@ -4,6 +4,30 @@ All notable security, data-integrity, privacy, search, localization, and usabili
 
 ---
 
+## [v1.3.0-ce.2] — Unreleased Local Candidate (Unsigned Windows x64 Portable Beta)
+
+Addresses the outstanding Portable data-integrity, privacy, recovery, and QA findings from the independent Checkpoint A-v2 review. Exact tested commit/tree SHA, binary digests, test accounting, and Sandbox measurements are recorded in `BUILD_MANIFEST.json` and the external Checkpoint A-v3 report.
+
+### Data Integrity, Recovery & Undo (`A05`, `A07`, `A08`, `A09`, `A17`)
+- **Transactional Batch Rename Recovery (`A07`)**: Upgraded `.rnj` batch rename journaling to transaction-level `v2` records (`D`, `L`, `P`, `I`, `K`, `R_HOLD`, `R`, `TX_DONE`, `TX_RECOVERED`) with backward-compatible legacy `v1` linking, error-class-aware path probing (`Absent` vs `Present` vs `Inaccessible`), coordinated cyclic rollback, and honest async Undo/Redo outcome aggregation in `status_center.rs` and `undo.rs`.
+- **Exact Handle-Bound Copy Undo Ownership (`A08`)**: Replaced post-copy recursive directory inference with worker-recorded `CommittedCopyArtifact` tracking (identity, size, mtime, streaming SHA-256, `created_dir`, `overwrote_existing`) and handle-bound Recycle Bin recycling (`recycle_verified_file_handle_bound`, `remove_verified_empty_dir_handle_bound`) with zero silent permanent-delete fallback.
+- **Conflict-Safe Archive Publication & Metadata Warnings (`A09`)**: Bound overwrite approval to target file identity, implemented handle-bound `.rfaside` replace-aside publication with CRC32-protected `.rfaside.rec` recovery records, fixed `READONLY`/`HIDDEN` attribute bitmask preservation (removed `.max(FILE_ATTRIBUTE_NORMAL)`), wired startup recovery prompts in `status_center.rs:offer_resume`, and scoped ADS/metadata warnings per extraction job (reported on both success and failure).
+- **Strict Journal Validation & Durable Shutdown Flush (`A05`, `A17`)**: Added structural `.jrn` validation before recovery (no destructive auto-discard on failure), included `.rec` in strict unresolved recovery checks, and upgraded journal sync hooks to bounded `register_durable_sync_hook` shutdown barriers that surface unresolved flush failures.
+
+### Remote Privacy, Config/Backup Safety & Path Validation (`A04`, `A10`, `A11`, `A14`)
+- **FTP/SFTP Copy-Only Streaming (`A04`)**: Preserved Copy-only remote Move policy (never auto-deleting local sources), removed global `%TEMP%` full-content upload/hash staging in favor of direct WinINet / SFTP handle streaming, implemented exclusive `CREATE | EXCLUDE` + non-clobbering rename on SFTP and policy-gated non-clobbering FTP handling (`RejectUnguaranteedAutomatic` / `StageAndNonClobberRename`).
+- **Snapshot Ownership & Privacy Reset (`A10`)**: Rejected foreign/untracked files, subdirectories, and reparse points inside backup snapshots; used non-recursive `remove_verified_snapshot`; pinned active snapshots during restore so 5-slot rotation cannot evict them; aborted settings import when mandatory pre-import backup fails; preserved unresolved `.jrn`/`.rnj`/`.rfaside.rec` records during Privacy Reset.
+- **Unreadable Config Preservation (`A11`)**: Distinguished `NotFound`, corrupt JSON/TOML, and access/sharing/I/O errors across bookmarks, tags, folder history, and settings so unreadable existing files are never silently overwritten as empty.
+- **Local Path Validation (`A14`)**: Implemented lexical-first validation (allowing valid local drive and `\\?\C:\...` extended paths while rejecting UNC, extended UNC, device, and relative paths), drive-type checking before metadata reads, and `FSCTL_GET_REPARSE_POINT` inspection for imported settings and local theme resources; routed archive preview cache under `<PortableRoot>\data\cache\archive_preview\` in Portable Mode.
+
+### Tooling, Versioning & Search Coverage (`A03`, `A15`, `A18`, `portable.rs`)
+- **Outermost Libtest Parser (`A03`)**: Added `scripts/parse_libtest_results.ps1` with nested-output depth tracking and `(binary, fq_name)` deduplication.
+- **CE SemVer & Offline Release Feed Evaluator (`A15`)**: Exposed `CE_APP_VERSION = "1.3.0-ce.2"`, rejected leading zeros and malformed tags, normalized `ce-1.3.0-beta.N` == `1.3.0-ce.N`, and wired channel-aware manual update evaluation.
+- **Conservative Everything Coverage (`A18`)**: Added `DiskSample.had_enum_or_meta_error` so mid-enumeration or metadata errors never report `ScopeCoverage::Complete` and keep native fallback active.
+- **Portable Diagnostics & Launcher Fallback**: Updated `portable::launcher()` to fall back to `<root>\current\rustyfiles-launcher.exe` and added `--ce-version` and `--ce-privacy-reset` headless CLI diagnostics.
+
+---
+
 ## [v1.3.0-ce.1] — 2026-12-18 (Unsigned Windows x64 Portable Beta / Pre-release)
 
 Migrates **RustyFiles Community Enhanced** onto official upstream **`v1.3.0` (`e8df0b4388445d16aad6bc0143b88ce3465b6105`)** while carrying forward audited `v1.2.2-ce.1` security and file-integrity controls and adding `v1.3.0`-specific hardening, zero-import Portable privacy isolation, coverage-aware Everything local IPC fallback, DirectWrite multi-line RTL shaping, fork-safe GitHub workflow decoupling, and bundled MPL-2.0 corresponding source archives.
