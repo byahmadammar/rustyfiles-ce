@@ -2811,7 +2811,8 @@ mod tests {
         b1.extend_from_slice(fname);
         std::fs::write(&v1_file, &b1).unwrap();
         let ix1 = Index::load(&v1_file).expect("valid v1 .rfidx must load");
-        assert_eq!(ix1.live(), 1);
+        assert_eq!(ix1.live(), 2); // root node 0 + file node 1
+        assert_eq!(ix1.path(1), root.join("a.txt"));
 
         // v2 binary fixture: MAGIC (v2) + root + n=2, k=2 ("", "a.txt") + arrays + jid/jnext
         let v2_file = root.join("v2.rfidx");
@@ -2843,14 +2844,16 @@ mod tests {
         b2.extend_from_slice(&0u64.to_le_bytes());
         std::fs::write(&v2_file, &b2).unwrap();
         let ix2 = Index::load(&v2_file).expect("valid v2 .rfidx must load");
-        assert_eq!(ix2.live(), 1);
+        assert_eq!(ix2.live(), 2); // root node 0 + file node 1
+        assert_eq!(ix2.path(1), root.join("a.txt"));
 
         // v3 binary fixture: round-trip save/load verified with CRC32
         let v3_file = root.join("v3.rfidx");
         ix2.save(&v3_file).unwrap();
         assert_eq!(&std::fs::read(&v3_file).unwrap()[..8], Index::MAGIC_V3);
         let ix3 = Index::load(&v3_file).expect("valid v3 .rfidx must load");
-        assert_eq!(ix3.live(), 1);
+        assert_eq!(ix3.live(), 2); // root node 0 + file node 1
+        assert_eq!(ix3.path(1), root.join("a.txt"));
 
         let _ = std::fs::remove_dir_all(&root);
     }
