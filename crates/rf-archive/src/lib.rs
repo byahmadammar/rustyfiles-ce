@@ -113,6 +113,9 @@ impl std::fmt::Display for PasswordError {
 }
 impl std::error::Error for PasswordError {}
 
+/// Per-job warning collector isolating metadata warnings across concurrent extractions (A09).
+pub type WarningLog = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
 /// Options for reading ([`list_with`], [`extract_with`], [`add`], [`delete`]).
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -128,6 +131,13 @@ pub struct Options {
     /// Extraction only: what becomes of files whose names the destination has already, by their path in it. A file that is not in
     /// here keeps both.
     pub taken: HashMap<PathBuf, Taken>,
+    /// Target `(volume_serial, file_index_high, file_index_low)` identities captured at conflict
+    /// detection / user confirmation time. Required whenever an approved overwrite proceeds (A09).
+    pub approved_targets: HashMap<PathBuf, (u32, u32, u32)>,
+    /// Optional recovery directory for durable `.rfaside.rec` records during archive replacements.
+    pub recovery_dir: Option<PathBuf>,
+    /// Job-scoped metadata warning buffer (isolated per extraction job; never leaked globally).
+    pub warnings: WarningLog,
 }
 
 /// What an extraction does with a file whose name the destination has already.
@@ -151,6 +161,8 @@ pub struct Clash {
     pub modified_ms: i64,
     /// The file that is there.
     pub there: PathBuf,
+    /// Regular non-reparse file identity captured when the conflict was detected (A09).
+    pub target_id: Option<(u32, u32, u32)>,
 }
 
 /// Where [`extract_asking`] puts what it extracts.
@@ -173,6 +185,46 @@ thread_local! {
     static EXPLICIT_MAX: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// `:Zone.Identifier:$DATA` bytes captured from the source archive on NTFS so extracted files preserve Mark-of-the-Web.
     static SOURCE_ZONE_ID: std::cell::RefCell<Option<std::sync::Arc<[u8]>>> = const { std::cell::RefCell::new(None) };
+    /// Job-scoped warning collector for the extraction currently running on this thread (A09).
+    static JOB_WARNINGS: std::cell::RefCell<Option<WarningLog>> = const { std::cell::RefCell::new(None) };
+    /// Job-scoped approved overwrite target identities captured at confirmation time (A09).
+    static JOB_APPROVED_TARGETS: std::cell::RefCell<Option<HashMap<PathBuf, (u32, u32, u32)>>> = const { std::cell::RefCell::new(None) };
+    /// Job-scoped recovery directory for durable `.rfaside.rec` replacement journals (A09).
+    static JOB_RECOVERY_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Deterministic fault-injection boundaries for A09 handle-bound `.rfaside` replacement tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArchiveReplaceFault {
+    AfterMoveAsideBeforePublish,
+    PublishFails,
+    RollbackFails,
+    AttrRestoreFails,
+    DuringRecoveryMove,
+}
+
+#[cfg(test)]
+thread_local! {
+    static ARCHIVE_REPLACE_FAULT_HOOK: std::cell::RefCell<
+        Option<Box<dyn FnMut(ArchiveReplaceFault) -> io::Result<()>>>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn inject_archive_fault(point: ArchiveReplaceFault) -> io::Result<()> {
+    ARCHIVE_REPLACE_FAULT_HOOK.with(|slot| {
+        if let Some(cb) = slot.borrow_mut().as_mut() {
+            cb(point)
+        } else {
+            Ok(())
+        }
+    })
+}
+
+#[cfg(not(test))]
+#[inline]
+fn inject_archive_fault(_point: ArchiveReplaceFault) -> io::Result<()> {
+    Ok(())
 }
 
 /// Returns true when streamed extraction output exceeds either the explicit byte cap or the
@@ -196,18 +248,82 @@ pub(crate) fn current_zone_id() -> Option<std::sync::Arc<[u8]>> {
     SOURCE_ZONE_ID.with(|z| z.borrow().clone())
 }
 
+pub(crate) fn current_job_warnings() -> Option<WarningLog> {
+    JOB_WARNINGS.with(|w| w.borrow().clone())
+}
+
+pub(crate) fn current_recovery_dir() -> Option<PathBuf> {
+    JOB_RECOVERY_DIR.with(|r| r.borrow().clone())
+}
+
+pub(crate) fn lookup_approved_target_id(wanted: &Path) -> Result<(Option<(u32, u32, u32)>, bool)> {
+    let from_map = JOB_APPROVED_TARGETS.with(|m| {
+        m.borrow().as_ref().and_then(|map| {
+            if map.is_empty() {
+                None
+            } else {
+                Some(map.get(wanted).copied())
+            }
+        })
+    });
+    match from_map {
+        Some(Some(id)) => Ok((Some(id), true)),
+        Some(None) => {
+            // An approval map was populated for this extraction, yet `wanted` has NO approved
+            // target identity (e.g., it was missing/directory/reparse at confirmation time).
+            anyhow::bail!(
+                "Overwrite target '{}' has no approved regular-file identity; replacement refused",
+                wanted.display()
+            );
+        }
+        None => {
+            // Direct programmatic `extract_with` with `Taken::Replace` (no interactive approval map):
+            // capture existing regular non-reparse file identity right before staging; refuse missing/dir/reparse.
+            let id = capture_regular_file_id(wanted)?;
+            Ok((id, false))
+        }
+    }
+}
+
 static METADATA_WARNINGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// Records a metadata propagation warning (e.g., `:Zone.Identifier:$DATA` > 64 KiB or write/sync failure).
-pub(crate) fn record_metadata_warning(msg: String) {
-    if let Ok(mut list) = METADATA_WARNINGS.lock() {
+/// Records a metadata propagation warning into the active job's scoped `WarningLog` (A09).
+/// Falls back to the legacy process buffer only when called outside an active `extract_with` job.
+pub(crate) fn record_metadata_warning_to(target: Option<&WarningLog>, msg: String) {
+    if let Some(log) = target {
+        if let Ok(mut list) = log.lock()
+            && list.len() < 64
+            && !list.contains(&msg)
+        {
+            list.push(msg);
+        }
+        return;
+    }
+    let handled = JOB_WARNINGS.with(|slot| {
+        if let Some(log) = slot.borrow().as_ref() {
+            if let Ok(mut list) = log.lock()
+                && list.len() < 64
+                && !list.contains(&msg)
+            {
+                list.push(msg.clone());
+            }
+            true
+        } else {
+            false
+        }
+    });
+    if !handled && let Ok(mut list) = METADATA_WARNINGS.lock() {
         if list.len() < 64 && !list.contains(&msg) {
             list.push(msg);
         }
     }
 }
 
-/// Drains any metadata warnings accumulated during recent archive extractions.
+pub(crate) fn record_metadata_warning(msg: String) {
+    record_metadata_warning_to(None, msg);
+}
+
+/// Drains any metadata warnings accumulated in the legacy global buffer (prefer `Options::warnings`).
 pub fn drain_metadata_warnings() -> Vec<String> {
     METADATA_WARNINGS
         .lock()
@@ -404,13 +520,25 @@ pub(crate) fn commit_staged_rfpart_checked(
     expected_id: Option<(u32, u32, u32)>,
     zone: Option<&[u8]>,
 ) -> Result<bool> {
+    commit_staged_rfpart_with_ctx(part, wanted, over, expected_id, zone, None, None)
+}
+
+pub(crate) fn commit_staged_rfpart_with_ctx(
+    part: &Path,
+    wanted: &Path,
+    over: bool,
+    expected_id: Option<(u32, u32, u32)>,
+    zone: Option<&[u8]>,
+    recovery_dir: Option<&Path>,
+    warnings: Option<&WarningLog>,
+) -> Result<bool> {
     if let Some(bytes) = zone
         && let Err(warn) = write_zone_identifier(part, bytes)
     {
-        record_metadata_warning(warn);
+        record_metadata_warning_to(warnings, warn);
     }
     let res = if over {
-        put_over_checked(part, wanted, expected_id).map(|_| false)
+        put_over_with_recovery(part, wanted, expected_id, recovery_dir, warnings).map(|_| false)
     } else {
         let mut candidate = unique_path(wanted, true);
         let mut attempts = 0u32;
@@ -1623,7 +1751,14 @@ impl<'a> Extractor<'a> {
         // Final commit uses MoveFileExW with MOVEFILE_REPLACE_EXISTING ONLY when Overwrite (`over`)
         // was explicitly selected; otherwise non-replacing atomic rename protects existing targets.
         let expected_id = if over {
-            capture_regular_file_id(&wanted)?
+            let (id, from_approval) = lookup_approved_target_id(&wanted)?;
+            if from_approval && id.is_none() {
+                anyhow::bail!(
+                    "Approved destination '{}' is missing; replacement aborted",
+                    wanted.display()
+                );
+            }
+            id
         } else {
             None
         };
@@ -1680,9 +1815,19 @@ impl<'a> Extractor<'a> {
         })();
         drop(file);
         let zone = current_zone_id();
+        let rec_dir = current_recovery_dir();
+        let job_warns = current_job_warnings();
         let commit = res.and_then(|n| {
-            commit_staged_rfpart_checked(&part, &wanted, over, expected_id, zone.as_deref())
-                .map(|r| (n, r))
+            commit_staged_rfpart_with_ctx(
+                &part,
+                &wanted,
+                over,
+                expected_id,
+                zone.as_deref(),
+                rec_dir.as_deref(),
+                job_warns.as_ref(),
+            )
+            .map(|r| (n, r))
         });
         match commit {
             Ok((n, was_renamed)) => {
@@ -1759,6 +1904,29 @@ pub fn extract_with(
             SOURCE_ZONE_ID.with(|z| z.replace(self.0.take()));
         }
     }
+    struct WarningsGuard(Option<WarningLog>);
+    impl Drop for WarningsGuard {
+        fn drop(&mut self) {
+            JOB_WARNINGS.with(|w| w.replace(self.0.take()));
+        }
+    }
+    struct ApprovedGuard(Option<HashMap<PathBuf, (u32, u32, u32)>>);
+    impl Drop for ApprovedGuard {
+        fn drop(&mut self) {
+            JOB_APPROVED_TARGETS.with(|m| m.replace(self.0.take()));
+        }
+    }
+    struct RecoveryDirGuard(Option<PathBuf>);
+    impl Drop for RecoveryDirGuard {
+        fn drop(&mut self) {
+            JOB_RECOVERY_DIR.with(|r| r.replace(self.0.take()));
+        }
+    }
+    let _warnings = WarningsGuard(JOB_WARNINGS.with(|w| w.replace(Some(opts.warnings.clone()))));
+    let _approved = ApprovedGuard(
+        JOB_APPROVED_TARGETS.with(|m| m.replace(Some(opts.approved_targets.clone()))),
+    );
+    let _rec_dir = RecoveryDirGuard(JOB_RECOVERY_DIR.with(|r| r.replace(opts.recovery_dir.clone())));
     let _zone = ZoneGuard(SOURCE_ZONE_ID.with(|z| z.replace(read_zone_identifier(archive))));
     match kind {
         Kind::Zip => extract_zip(archive, dest_dir, opts, progress, cancelled),
@@ -1850,7 +2018,7 @@ pub fn extract_asking(
     } else {
         clashes(&dest, &entries, &Only::new(opts))
     };
-    let taken = answers(found, ask)?;
+    let (taken, approved_targets) = answers(found, ask)?;
     if dest == own && taken.is_empty() {
         let dest = named_dir(archive, into);
         return Ok((
@@ -1864,6 +2032,7 @@ pub fn extract_asking(
             &dest,
             &Options {
                 taken,
+                approved_targets,
                 ..opts.clone()
             },
             progress,
@@ -1878,18 +2047,35 @@ fn is_folder(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
-/// What `ask` says about the files found, by their path in the destination; without the ones that keep both.
-fn answers(found: Vec<(PathBuf, Clash)>, ask: Ask) -> Result<HashMap<PathBuf, Taken>> {
+/// What `ask` says about the files found, returning BOTH per-relative-path dispositions AND the
+/// exact approved target `NodeIdentity` map bound at user confirmation time (A09).
+fn answers(
+    found: Vec<(PathBuf, Clash)>,
+    ask: Ask,
+) -> Result<(HashMap<PathBuf, Taken>, HashMap<PathBuf, (u32, u32, u32)>)> {
     if found.is_empty() {
-        return Ok(HashMap::new());
+        return Ok((HashMap::new(), HashMap::new()));
     }
-    let (paths, found): (Vec<PathBuf>, Vec<Clash>) = found.into_iter().unzip();
-    let given = ask(&found).ok_or(Cancelled)?;
-    Ok(paths
-        .into_iter()
-        .zip(given)
-        .filter(|(_, a)| *a != Taken::KeepBoth)
-        .collect())
+    let (paths, clashes): (Vec<PathBuf>, Vec<Clash>) = found.into_iter().unzip();
+    let given = ask(&clashes).ok_or(Cancelled)?;
+    let mut taken = HashMap::new();
+    let mut approved = HashMap::new();
+    for ((rel, clash), ans) in paths.into_iter().zip(clashes).zip(given) {
+        if ans == Taken::KeepBoth {
+            continue;
+        }
+        if ans == Taken::Replace {
+            let Some(tid) = clash.target_id else {
+                anyhow::bail!(
+                    "Cannot approve overwrite for '{}' because its regular-file identity could not be verified",
+                    clash.there.display()
+                );
+            };
+            approved.insert(clash.there, tid);
+        }
+        taken.insert(rel, ans);
+    }
+    Ok((taken, approved))
 }
 
 /// The files of a listing whose names `dest` has already, with their paths in it. What lies behind a link there is never written to
@@ -1924,7 +2110,8 @@ fn clashes(dest: &Path, entries: &[ArchiveEntry], only: &Only) -> Vec<(PathBuf, 
             continue;
         }
         let there = dest.join(&rel);
-        if fs::symlink_metadata(&there).is_ok_and(|m| m.is_file()) {
+        if fs::symlink_metadata(&there).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink()) {
+            let target_id = capture_regular_file_id(&there).ok().flatten();
             found.push((
                 rel,
                 Clash {
@@ -1932,6 +2119,7 @@ fn clashes(dest: &Path, entries: &[ArchiveEntry], only: &Only) -> Vec<(PathBuf, 
                     size: e.size,
                     modified_ms: e.modified_ms,
                     there,
+                    target_id,
                 },
             ));
         }
@@ -1954,9 +2142,10 @@ fn clashes_under(
         };
         if is_dir && old.is_dir() {
             clashes_under(&src, &there, &rel, found)?;
-        } else if !is_dir && old.is_file() {
+        } else if !is_dir && old.is_file() && !old.file_type().is_symlink() {
             let new = fs::symlink_metadata(&src)?;
             let name = rel.to_string_lossy().replace('\\', "/");
+            let target_id = capture_regular_file_id(&there).ok().flatten();
             found.push((
                 rel,
                 Clash {
@@ -1964,6 +2153,7 @@ fn clashes_under(
                     size: new.len(),
                     modified_ms: new.modified().map_or(0, mtime_ms),
                     there,
+                    target_id,
                 },
             ));
         }
@@ -1982,113 +2172,479 @@ fn renamed_as(answer: Option<&Taken>, at: PathBuf) -> PathBuf {
     }
 }
 
-/// Puts the finished file `new` in the place of `old` (explicit Overwrite only), verifying target
-/// identity (`expected_id`) when known, refusing directories/symlinks/reparse points, and restoring
-/// cleared `READONLY` attributes if replacement fails (Codex A09).
-pub(crate) fn put_over_checked(
+/// Outcome of recovering interrupted `.rfaside.rec` archive replacement journals (A09).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ArchiveRecoveryOutcome {
+    pub restored: usize,
+    pub cleaned_superseded: usize,
+    pub conflicts: usize,
+    pub errors: Vec<String>,
+    pub retained_records: usize,
+}
+
+#[cfg(windows)]
+fn rename_handle_noreplace_win32(file: &fs::File, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FileRenameInfo, SetFileInformationByHandle};
+
+    #[repr(C)]
+    struct RawFileRenameInfoHeader {
+        flags_or_replace: u32,
+        _pad: u32,
+        root_dir: *mut core::ffi::c_void,
+        file_name_length: u32,
+        file_name_first: u16,
+    }
+    let wide: Vec<u16> = target.as_os_str().encode_wide().collect();
+    let name_bytes = wide.len() * 2;
+    let name_offset = std::mem::offset_of!(RawFileRenameInfoHeader, file_name_first);
+    let total_size = (name_offset + name_bytes).max(std::mem::size_of::<RawFileRenameInfoHeader>());
+    let mut buf = vec![0u64; total_size.div_ceil(8)];
+    unsafe {
+        let ptr = buf.as_mut_ptr() as *mut RawFileRenameInfoHeader;
+        (*ptr).flags_or_replace = 0; // ReplaceIfExists = FALSE (strict non-replacing!)
+        (*ptr).root_dir = core::ptr::null_mut();
+        (*ptr).file_name_length = name_bytes as u32;
+        let dst_chars = (buf.as_mut_ptr() as *mut u8).add(name_offset) as *mut u16;
+        core::ptr::copy_nonoverlapping(wide.as_ptr(), dst_chars, wide.len());
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileRenameInfo,
+            buf.as_ptr().cast(),
+            total_size as u32,
+        )
+        .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+    }
+}
+
+#[cfg(windows)]
+fn set_handle_attrs_win32(file: &fs::File, attrs: u32) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle};
+    let basic = FILE_BASIC_INFO {
+        CreationTime: 0,
+        LastAccessTime: 0,
+        LastWriteTime: 0,
+        ChangeTime: 0,
+        FileAttributes: attrs,
+    };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileBasicInfo,
+            (&basic as *const FILE_BASIC_INFO).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+        .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+    }
+}
+
+#[cfg(windows)]
+fn dispose_handle_win32(file: &fs::File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let disp = FILE_DISPOSITION_INFO {
+        DeleteFile: true.into(),
+    };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            (&disp as *const FILE_DISPOSITION_INFO).cast(),
+            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+        .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+    }
+}
+
+fn crc_line(fields: &[&str]) -> String {
+    let payload = fields.join("\t");
+    format!("{:08x}\t{payload}\n", crc32fast::hash(payload.as_bytes()))
+}
+
+fn read_crc_records(path: &Path) -> io::Result<(Vec<Vec<String>>, bool)> {
+    let bytes = fs::read(path)?;
+    let mut records = Vec::new();
+    let mut corrupt = false;
+    let mut rest = &bytes[..];
+    while let Some(nl) = rest.iter().position(|&b| b == b'\n') {
+        let (ln, tail) = rest.split_at(nl);
+        rest = &tail[1..];
+        let Ok(s) = std::str::from_utf8(ln) else {
+            corrupt = true;
+            break;
+        };
+        let Some((crc, payload)) = s.split_once('\t') else {
+            corrupt = true;
+            break;
+        };
+        if u32::from_str_radix(crc, 16).ok() != Some(crc32fast::hash(payload.as_bytes())) {
+            corrupt = true;
+            break;
+        }
+        records.push(payload.split('\t').map(str::to_string).collect());
+    }
+    if !corrupt && !rest.is_empty() {
+        corrupt = true;
+    }
+    Ok((records, corrupt))
+}
+
+fn fmt_id(id: (u32, u32, u32)) -> String {
+    format!("{}:{}:{}", id.0, id.1, id.2)
+}
+
+fn parse_id(s: &str) -> Option<(u32, u32, u32)> {
+    let mut it = s.split(':');
+    let a = it.next()?.parse().ok()?;
+    let b = it.next()?.parse().ok()?;
+    let c = it.next()?.parse().ok()?;
+    if it.next().is_some() {
+        return None;
+    }
+    Some((a, b, c))
+}
+
+fn write_aside_recovery_record(
+    rec_path: &Path,
+    tx_id: &str,
+    wanted: &Path,
+    aside: &Path,
+    approved_id: (u32, u32, u32),
+    orig_attrs: u32,
+    part: &Path,
+    part_id: (u32, u32, u32),
+) -> io::Result<()> {
+    if let Some(parent) = rec_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(rec_path)?;
+    let w_s = wanted.to_string_lossy();
+    let a_s = aside.to_string_lossy();
+    let p_s = part.to_string_lossy();
+    let id_s = fmt_id(approved_id);
+    let pid_s = fmt_id(part_id);
+    let attrs_s = orig_attrs.to_string();
+    f.write_all(crc_line(&["V", "1", tx_id]).as_bytes())?;
+    f.write_all(crc_line(&["R", &w_s, &a_s, &id_s, &attrs_s, &p_s, &pid_s]).as_bytes())?;
+    f.sync_all()
+}
+
+fn unique_aside_path(wanted: &Path) -> Result<(String, PathBuf)> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parent = wanted.parent().unwrap_or_else(|| Path::new("."));
+    let base = wanted
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let pid = std::process::id();
+    for _ in 0..1024 {
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let ts = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let tx_id = format!("rfaside-{pid}-{ts:x}-{seq:x}");
+        let cand = parent.join(format!(".{base}.{pid}.{seq:x}.rfaside"));
+        if matches!(fs::symlink_metadata(&cand), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            return Ok((tx_id, cand));
+        }
+    }
+    anyhow::bail!("Could not allocate unique .rfaside staging path for '{}'", wanted.display())
+}
+
+/// Replaces `old` with `new` using a handle-bound `.rfaside` replace-aside protocol (A09):
+/// - NEVER uses `MOVEFILE_REPLACE_EXISTING` or blind sleep-retry loops.
+/// - Requires verified regular non-reparse target identity matching `expected_id`.
+/// - Persists and `sync_all()`s a CRC32-protected `.rfaside.rec` recovery record BEFORE clearing
+///   attributes or moving `old` aside.
+/// - Preserves full attribute bitmasks (`READONLY` + `HIDDEN` + `SYSTEM` + `ARCHIVE`) without
+///   `.max(FILE_ATTRIBUTE_NORMAL)` corruption!
+/// - Publishes `new` strictly non-replacing (`ReplaceIfExists = FALSE`), rolling `old` back
+///   non-replacing and checking attribute restoration on any failure.
+/// - Retains `.rfaside` + `.rfaside.rec` whenever rollback or attribute restoration fails.
+pub(crate) fn put_over_with_recovery(
     new: &Path,
     old: &Path,
     expected_id: Option<(u32, u32, u32)>,
+    recovery_dir: Option<&Path>,
+    warnings: Option<&WarningLog>,
 ) -> Result<()> {
     #[cfg(windows)]
-    let (target_id, orig_attrs, cleared_readonly) = {
+    {
         use std::os::windows::fs::OpenOptionsExt;
         use std::os::windows::io::AsRawHandle;
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::Storage::FileSystem::{
             BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
-            FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FileBasicInfo,
-            GetFileInformationByHandle, SetFileInformationByHandle,
+            FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
         };
         const FILE_READ_ATTRIBUTES_RAW: u32 = 0x0080;
         const FILE_WRITE_ATTRIBUTES_RAW: u32 = 0x0100;
+        const DELETE_RAW: u32 = 0x0001_0000;
+        const SYNCHRONIZE_RAW: u32 = 0x0010_0000;
         const FILE_FLAG_OPEN_REPARSE_POINT_RAW: u32 = 0x0020_0000;
 
-        match fs::OpenOptions::new()
-            .access_mode(FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW)
-            .share_mode(1 | 2 | 4)
+        // 1. Open and lock the staged replacement file (`new`) first.
+        let part_handle = fs::OpenOptions::new()
+            .access_mode(DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | SYNCHRONIZE_RAW)
+            .share_mode(1)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
+            .open(new)
+            .with_context(|| {
+                format!(
+                    "Cannot open staged replacement '{}' exclusively",
+                    new.display()
+                )
+            })?;
+        let mut part_info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe { GetFileInformationByHandle(HANDLE(part_handle.as_raw_handle()), &mut part_info) }
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "Cannot inspect staged replacement '{}': {e}",
+                    new.display()
+                )
+            })?;
+        if (part_info.dwFileAttributes
+            & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0))
+            != 0
+        {
+            anyhow::bail!(
+                "Staged replacement '{}' is not a regular file",
+                new.display()
+            );
+        }
+        let part_id = (
+            part_info.dwVolumeSerialNumber,
+            part_info.nFileIndexHigh,
+            part_info.nFileIndexLow,
+        );
+
+        // 2. Open and lock the existing destination (`old`) exclusively (`FILE_SHARE_READ`).
+        let orig_handle = match fs::OpenOptions::new()
+            .access_mode(
+                DELETE_RAW | FILE_READ_ATTRIBUTES_RAW | FILE_WRITE_ATTRIBUTES_RAW | SYNCHRONIZE_RAW,
+            )
+            .share_mode(1)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT_RAW)
             .open(old)
         {
-            Ok(f) => {
-                let mut info = BY_HANDLE_FILE_INFORMATION::default();
-                unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }
-                    .map_err(|e| {
-                        anyhow::anyhow!("Cannot inspect overwrite target '{}': {e}", old.display())
-                    })?;
-                if (info.dwFileAttributes
-                    & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0))
-                    != 0
-                {
-                    anyhow::bail!(
-                        "{}",
-                        crate::tr::tr("Yazılamadı: {path}")
-                            .replace("{path}", &old.display().to_string())
-                    );
-                }
-                let actual = (
-                    info.dwVolumeSerialNumber,
-                    info.nFileIndexHigh,
-                    info.nFileIndexLow,
-                );
-                if let Some(exp) = expected_id
-                    && actual != exp
-                {
-                    anyhow::bail!(
-                        "Overwrite target '{}' changed identity before commit; original preserved",
-                        old.display()
-                    );
-                }
-                let mut cleared = false;
-                if (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY.0) != 0 {
-                    let new_attrs = (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0)
-                        .max(FILE_ATTRIBUTE_NORMAL.0);
-                    let basic = FILE_BASIC_INFO {
-                        CreationTime: 0,
-                        LastAccessTime: 0,
-                        LastWriteTime: 0,
-                        ChangeTime: 0,
-                        FileAttributes: new_attrs,
-                    };
-                    if unsafe {
-                        SetFileInformationByHandle(
-                            HANDLE(f.as_raw_handle()),
-                            FileBasicInfo,
-                            (&basic as *const FILE_BASIC_INFO).cast(),
-                            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
-                        )
-                    }
-                    .is_ok()
-                    {
-                        cleared = true;
-                    }
-                }
-                (Some(actual), info.dwFileAttributes, cleared)
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (None, 0, false),
-            Err(_) => {
-                if let Ok(meta) = fs::symlink_metadata(old)
-                    && (meta.is_dir() || meta.file_type().is_symlink())
-                {
-                    anyhow::bail!(
-                        "{}",
-                        crate::tr::tr("Yazılamadı: {path}")
-                            .replace("{path}", &old.display().to_string())
-                    );
-                }
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 if expected_id.is_some() {
                     anyhow::bail!(
-                        "Cannot re-verify overwrite target '{}' identity; aborted",
+                        "Approved destination '{}' disappeared before replacement; aborted",
                         old.display()
                     );
                 }
-                (None, 0, false)
+                // No pre-existing target and no prior identity approval: publish strictly non-replacing.
+                return rename_handle_noreplace_win32(&part_handle, old).with_context(|| {
+                    crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+                });
+            }
+            Err(e) => {
+                return Err(anyhow::Error::new(e).context(format!(
+                    "Cannot lock overwrite target '{}' exclusively; original preserved",
+                    old.display()
+                )));
+            }
+        };
+
+        let mut orig_info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe { GetFileInformationByHandle(HANDLE(orig_handle.as_raw_handle()), &mut orig_info) }
+            .map_err(|e| {
+                anyhow::anyhow!("Cannot inspect overwrite target '{}': {e}", old.display())
+            })?;
+        if (orig_info.dwFileAttributes
+            & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0))
+            != 0
+        {
+            anyhow::bail!(
+                "{}",
+                crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+            );
+        }
+        let actual_id = (
+            orig_info.dwVolumeSerialNumber,
+            orig_info.nFileIndexHigh,
+            orig_info.nFileIndexLow,
+        );
+        if let Some(exp) = expected_id
+            && actual_id != exp
+        {
+            anyhow::bail!(
+                "Overwrite target '{}' changed identity before commit; original preserved",
+                old.display()
+            );
+        }
+        let orig_attrs = orig_info.dwFileAttributes;
+
+        // 3. Allocate unique collision-safe `.rfaside` path and persist durable recovery intent
+        //    BEFORE clearing READONLY or moving the original aside.
+        let (tx_id, aside_path) = unique_aside_path(old)?;
+        let rec_path = match recovery_dir {
+            Some(rd) => rd.join(format!("{tx_id}.rfaside.rec")),
+            None => old
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .join(format!(".{tx_id}.rfaside.rec")),
+        };
+        write_aside_recovery_record(
+            &rec_path,
+            &tx_id,
+            old,
+            &aside_path,
+            actual_id,
+            orig_attrs,
+            new,
+            part_id,
+        )
+        .with_context(|| {
+            format!(
+                "Cannot write durable archive replacement recovery record '{}'; original preserved",
+                rec_path.display()
+            )
+        })?;
+
+        // 4. Clear ONLY `FILE_ATTRIBUTE_READONLY` (never `.max(NORMAL)` — preserves HIDDEN/SYSTEM!).
+        let cleared_ro = (orig_attrs & FILE_ATTRIBUTE_READONLY.0) != 0;
+        if cleared_ro {
+            let mut cleared = orig_attrs & !FILE_ATTRIBUTE_READONLY.0;
+            if cleared == 0 {
+                cleared = FILE_ATTRIBUTE_NORMAL.0;
+            }
+            if let Err(e) = set_handle_attrs_win32(&orig_handle, cleared) {
+                let _ = fs::remove_file(&rec_path);
+                return Err(anyhow::Error::new(e).context(format!(
+                    "Cannot clear READONLY on '{}' for replacement; original preserved",
+                    old.display()
+                )));
             }
         }
-    };
+
+        // 5. Move approved original handle aside strictly non-replacing.
+        if let Err(e) = rename_handle_noreplace_win32(&orig_handle, &aside_path) {
+            let mut restore_note = String::new();
+            if cleared_ro {
+                if let Err(ae) = inject_archive_fault(ArchiveReplaceFault::AttrRestoreFails)
+                    .and_then(|()| set_handle_attrs_win32(&orig_handle, orig_attrs))
+                {
+                    let msg = format!(
+                        "Failed restoring original attributes ({orig_attrs:#x}) on '{}': {ae}",
+                        old.display()
+                    );
+                    record_metadata_warning_to(warnings, msg.clone());
+                    restore_note = format!("; {msg}");
+                } else {
+                    let _ = fs::remove_file(&rec_path);
+                }
+            } else {
+                let _ = fs::remove_file(&rec_path);
+            }
+            anyhow::bail!(
+                "Failed staging original '{}' aside to '{}': {e}{restore_note}",
+                old.display(),
+                aside_path.display()
+            );
+        }
+
+        // Deterministic crash simulation hook right after moving original to `.rfaside`.
+        if let Err(e) = inject_archive_fault(ArchiveReplaceFault::AfterMoveAsideBeforePublish) {
+            // Intentional simulated crash: intentionally retain `.rfaside` + `.rfaside.rec`!
+            anyhow::bail!(
+                "Simulated interruption after moving '{}' to '{}' (recovery record '{}'): {e}",
+                old.display(),
+                aside_path.display(),
+                rec_path.display()
+            );
+        }
+
+        // 6. Publish staged replacement strictly non-replacing (`ReplaceIfExists = FALSE`).
+        let pub_res = inject_archive_fault(ArchiveReplaceFault::PublishFails)
+            .and_then(|()| rename_handle_noreplace_win32(&part_handle, old));
+        if let Err(pub_err) = pub_res {
+            // Roll the original handle back strictly non-replacing (NEVER overwrite an unrelated occupant!).
+            let rb_res = inject_archive_fault(ArchiveReplaceFault::RollbackFails)
+                .and_then(|()| rename_handle_noreplace_win32(&orig_handle, old));
+            let attr_res = if cleared_ro {
+                inject_archive_fault(ArchiveReplaceFault::AttrRestoreFails)
+                    .and_then(|()| set_handle_attrs_win32(&orig_handle, orig_attrs))
+            } else {
+                Ok(())
+            };
+            if let Err(ref ae) = attr_res {
+                record_metadata_warning_to(
+                    warnings,
+                    format!(
+                        "Failed restoring original attributes ({orig_attrs:#x}) on '{}': {ae}",
+                        old.display()
+                    ),
+                );
+            }
+            match (rb_res, attr_res) {
+                (Ok(()), Ok(())) => {
+                    let _ = fs::remove_file(&rec_path);
+                    anyhow::bail!(
+                        "Failed publishing replacement to '{}': {pub_err}; original restored intact",
+                        old.display()
+                    );
+                }
+                (Ok(()), Err(ae)) => {
+                    // Original moved back, yet attribute restore failed -> surface error & keep recovery note.
+                    anyhow::bail!(
+                        "Replacement failed ({pub_err}) and original was restored to '{}', but restoring attributes failed ({ae}); recovery record retained at '{}'",
+                        old.display(),
+                        rec_path.display()
+                    );
+                }
+                (Err(rbe), _) => {
+                    // Rollback blocked (e.g., unrelated file raced into `old`): preserve BOTH files + `.rfaside.rec`!
+                    anyhow::bail!(
+                        "Replacement failed ({pub_err}) and non-replacing rollback to '{}' was blocked ({rbe}); original preserved at '{}' and recovery record retained at '{}'",
+                        old.display(),
+                        aside_path.display(),
+                        rec_path.display()
+                    );
+                }
+            }
+        }
+
+        // 7. Publication succeeded! Dispose superseded original handle at `.rfaside`.
+        let disp_res = dispose_handle_win32(&orig_handle);
+        drop(orig_handle);
+        if let Err(e) = disp_res {
+            // Best-effort verified unlink fallback only if `aside_path` still matches `actual_id`.
+            if capture_regular_file_id(&aside_path).ok().flatten() == Some(actual_id)
+                && fs::remove_file(&aside_path).is_ok()
+            {
+                let _ = fs::remove_file(&rec_path);
+            } else {
+                record_metadata_warning_to(
+                    warnings,
+                    format!(
+                        "Published '{}' but could not remove superseded backup '{}' ({e}); recovery record retained at '{}'",
+                        old.display(),
+                        aside_path.display(),
+                        rec_path.display()
+                    ),
+                );
+            }
+        } else {
+            let _ = fs::remove_file(&rec_path);
+        }
+        Ok(())
+    }
     #[cfg(not(windows))]
     {
-        let _ = expected_id;
+        let _ = (expected_id, recovery_dir, warnings);
         if let Ok(meta) = fs::symlink_metadata(old)
             && (meta.is_dir() || meta.file_type().is_symlink())
         {
@@ -2097,69 +2653,252 @@ pub(crate) fn put_over_checked(
                 crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
             );
         }
+        move_file_ex(new, old, true).with_context(|| {
+            crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
+        })
     }
+}
 
-    let mut tries = 0;
-    let res = loop {
-        match move_file_ex(new, old, true) {
-            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && tries < 10 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            r => break r,
-        }
-    };
-    #[cfg(windows)]
-    if res.is_err()
-        && cleared_readonly
-        && let Some(exp_id) = target_id
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use std::os::windows::io::AsRawHandle;
-        use windows::Win32::Foundation::HANDLE;
-        use windows::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle,
-            SetFileInformationByHandle,
-        };
-        if let Ok(f) = fs::OpenOptions::new()
-            .access_mode(0x0080 | 0x0100)
-            .share_mode(1 | 2 | 4)
-            .custom_flags(0x0020_0000)
-            .open(old)
-        {
-            let mut info = BY_HANDLE_FILE_INFORMATION::default();
-            if unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) }.is_ok()
-                && (
-                    info.dwVolumeSerialNumber,
-                    info.nFileIndexHigh,
-                    info.nFileIndexLow,
-                ) == exp_id
-            {
-                let basic = FILE_BASIC_INFO {
-                    CreationTime: 0,
-                    LastAccessTime: 0,
-                    LastWriteTime: 0,
-                    ChangeTime: 0,
-                    FileAttributes: orig_attrs,
-                };
-                let _ = unsafe {
-                    SetFileInformationByHandle(
-                        HANDLE(f.as_raw_handle()),
-                        FileBasicInfo,
-                        (&basic as *const FILE_BASIC_INFO).cast(),
-                        std::mem::size_of::<FILE_BASIC_INFO>() as u32,
-                    )
-                };
-            }
-        }
-    }
-    res.with_context(|| {
-        crate::tr::tr("Yazılamadı: {path}").replace("{path}", &old.display().to_string())
-    })
+pub(crate) fn put_over_checked(
+    new: &Path,
+    old: &Path,
+    expected_id: Option<(u32, u32, u32)>,
+) -> Result<()> {
+    put_over_with_recovery(
+        new,
+        old,
+        expected_id,
+        current_recovery_dir().as_deref(),
+        current_job_warnings().as_ref(),
+    )
 }
 
 pub(crate) fn put_over(new: &Path, old: &Path) -> Result<()> {
     put_over_checked(new, old, None)
+}
+
+/// Lists pending `.rfaside.rec` archive replacement recovery records in `rec_dir`.
+pub fn list_pending_archive_replacements(rec_dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = fs::read_dir(rec_dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".rfaside.rec"))
+        {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Idempotently recovers interrupted `.rfaside.rec` archive replacement records in `rec_dir` (A09).
+/// Never overwrites an unrelated occupant at the destination; retains `.rfaside` + `.rfaside.rec`
+/// on any conflict, identity mismatch, corrupt CRC record, or access error.
+pub fn recover_archive_replacements_in_dir(rec_dir: &Path) -> ArchiveRecoveryOutcome {
+    let mut out = ArchiveRecoveryOutcome::default();
+    let records = list_pending_archive_replacements(rec_dir);
+    for rec_path in records {
+        let (rows, corrupt) = match read_crc_records(&rec_path) {
+            Ok(x) => x,
+            Err(e) => {
+                out.errors.push(format!(
+                    "failed reading archive recovery record '{}': {e}",
+                    rec_path.display()
+                ));
+                out.retained_records += 1;
+                continue;
+            }
+        };
+        if corrupt {
+            out.errors.push(format!(
+                "corrupt/truncated archive recovery record '{}'; retained untouched",
+                rec_path.display()
+            ));
+            out.retained_records += 1;
+            continue;
+        }
+        let Some(r_row) = rows
+            .iter()
+            .find(|r| r.first().map(String::as_str) == Some("R") && r.len() == 7)
+        else {
+            out.errors.push(format!(
+                "archive recovery record '{}' missing valid R entry; retained",
+                rec_path.display()
+            ));
+            out.retained_records += 1;
+            continue;
+        };
+        let wanted = PathBuf::from(&r_row[1]);
+        let aside = PathBuf::from(&r_row[2]);
+        let (Some(approved_id), Ok(orig_attrs), part, Some(part_id)) = (
+            parse_id(&r_row[3]),
+            r_row[4].parse::<u32>(),
+            PathBuf::from(&r_row[5]),
+            parse_id(&r_row[6]),
+        ) else {
+            out.errors.push(format!(
+                "archive recovery record '{}' contains malformed fields; retained",
+                rec_path.display()
+            ));
+            out.retained_records += 1;
+            continue;
+        };
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::Foundation::HANDLE;
+            use windows::Win32::Storage::FileSystem::{
+                BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
+                FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
+            };
+            const ACCESS: u32 = 0x0001_0000 | 0x0080 | 0x0100 | 0x0010_0000;
+            let aside_state = fs::OpenOptions::new()
+                .access_mode(ACCESS)
+                .share_mode(1)
+                .custom_flags(0x0020_0000)
+                .open(&aside);
+            let wanted_id_res = capture_regular_file_id(&wanted);
+
+            match aside_state {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    // Aside file already gone; verify wanted exists with known identity before cleaning record.
+                    match wanted_id_res {
+                        Ok(Some(wid)) if wid == approved_id || wid == part_id => {
+                            if capture_regular_file_id(&part).ok().flatten() == Some(part_id) {
+                                let _ = fs::remove_file(&part);
+                            }
+                            if fs::remove_file(&rec_path).is_err() {
+                                out.retained_records += 1;
+                            }
+                        }
+                        _ => {
+                            out.conflicts += 1;
+                            out.errors.push(format!(
+                                "aside backup '{}' missing and destination '{}' state is ambiguous; record retained",
+                                aside.display(),
+                                wanted.display()
+                            ));
+                            out.retained_records += 1;
+                        }
+                    }
+                }
+                Err(e) => {
+                    out.errors.push(format!(
+                        "cannot inspect aside backup '{}': {e}; record retained",
+                        aside.display()
+                    ));
+                    out.retained_records += 1;
+                }
+                Ok(aside_file) => {
+                    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+                    if unsafe {
+                        GetFileInformationByHandle(HANDLE(aside_file.as_raw_handle()), &mut info)
+                    }
+                    .is_err()
+                        || (info.dwFileAttributes
+                            & (FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0))
+                            != 0
+                        || (
+                            info.dwVolumeSerialNumber,
+                            info.nFileIndexHigh,
+                            info.nFileIndexLow,
+                        ) != approved_id
+                    {
+                        out.conflicts += 1;
+                        out.errors.push(format!(
+                            "aside backup '{}' identity mismatch; preserved untouched",
+                            aside.display()
+                        ));
+                        out.retained_records += 1;
+                        continue;
+                    }
+                    match wanted_id_res {
+                        Ok(None) => {
+                            // `wanted` is absent: roll `aside` back non-replacing & restore original attrs!
+                            if let Err(e) = inject_archive_fault(ArchiveReplaceFault::DuringRecoveryMove)
+                                .and_then(|()| rename_handle_noreplace_win32(&aside_file, &wanted))
+                            {
+                                out.errors.push(format!(
+                                    "failed restoring '{}' -> '{}': {e}; record retained",
+                                    aside.display(),
+                                    wanted.display()
+                                ));
+                                out.retained_records += 1;
+                                continue;
+                            }
+                            if let Err(e) = set_handle_attrs_win32(&aside_file, orig_attrs) {
+                                out.errors.push(format!(
+                                    "restored '{}' but failed restoring attributes ({orig_attrs:#x}): {e}",
+                                    wanted.display()
+                                ));
+                                out.retained_records += 1;
+                                continue;
+                            }
+                            if capture_regular_file_id(&part).ok().flatten() == Some(part_id) {
+                                let _ = fs::remove_file(&part);
+                            }
+                            match fs::remove_file(&rec_path) {
+                                Ok(()) => out.restored += 1,
+                                Err(e) => {
+                                    out.errors.push(format!("failed removing '{}': {e}", rec_path.display()));
+                                    out.retained_records += 1;
+                                }
+                            }
+                        }
+                        Ok(Some(wid)) if wid == part_id => {
+                            // New replacement was already published before crash; safely dispose verified aside.
+                            if (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY.0) != 0 {
+                                let _ = set_handle_attrs_win32(
+                                    &aside_file,
+                                    (info.dwFileAttributes & !FILE_ATTRIBUTE_READONLY.0).max(0),
+                                );
+                            }
+                            if let Err(e) = dispose_handle_win32(&aside_file) {
+                                out.errors.push(format!(
+                                    "failed disposing superseded aside '{}': {e}; record retained",
+                                    aside.display()
+                                ));
+                                out.retained_records += 1;
+                                continue;
+                            }
+                            drop(aside_file);
+                            match fs::remove_file(&rec_path) {
+                                Ok(()) => out.cleaned_superseded += 1,
+                                Err(e) => {
+                                    out.errors.push(format!("failed removing '{}': {e}", rec_path.display()));
+                                    out.retained_records += 1;
+                                }
+                            }
+                        }
+                        _ => {
+                            // Unrelated occupant or unreadable state at `wanted`: preserve BOTH!
+                            out.conflicts += 1;
+                            out.errors.push(format!(
+                                "destination '{}' is occupied by an unrelated file or unreadable; preserved both '{}' and '{}'",
+                                wanted.display(),
+                                wanted.display(),
+                                aside.display()
+                            ));
+                            out.retained_records += 1;
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (wanted, aside, approved_id, orig_attrs, part, part_id);
+            out.retained_records += 1;
+        }
+    }
+    out
 }
 
 /// [`extract_asking`] for what has to be unpacked to be known: once into a work folder in `into` (same drive), then moved into place.
@@ -2194,7 +2933,8 @@ fn extract_aside(
         }
     };
     let res = extract_with(archive, &work, opts, progress, cancelled).and_then(|mut stats| {
-        let result = place_work(&work, archive, into, place, ask, &mut stats.renamed)?;
+        let res = place_work(&work, archive, into, place, opts, ask, &mut stats.renamed);
+    let result = res?;
         Ok((stats, result))
     });
     // stopped: where the result belongs is known only at the end, so what was written goes to the archive's own folder
@@ -2211,6 +2951,7 @@ fn place_work(
     archive: &Path,
     into: &Path,
     place: Place,
+    opts: &Options,
     ask: Ask,
     renamed: &mut u64,
 ) -> Result<PathBuf> {
@@ -2230,18 +2971,30 @@ fn place_work(
     if !named || is_folder(&dest) {
         clashes_under(work, &dest, Path::new(""), &mut found)?;
     }
-    let taken: HashMap<PathBuf, Taken> = match answers(found, ask) {
-        Ok(a) => a.into_iter().map(|(rel, a)| (dest.join(rel), a)).collect(),
-        // stopped at the question: nothing was put in place, and nothing stays behind
-        Err(e) => {
-            let _ = fs::remove_dir_all(work);
-            return Err(e);
-        }
-    };
+    let (taken, approved_targets): (HashMap<PathBuf, Taken>, HashMap<PathBuf, (u32, u32, u32)>) =
+        match answers(found, ask) {
+            Ok((a, ids)) => (
+                a.into_iter().map(|(rel, a)| (dest.join(rel), a)).collect(),
+                ids,
+            ),
+            // stopped at the question: nothing was put in place, and nothing stays behind
+            Err(e) => {
+                let _ = fs::remove_dir_all(work);
+                return Err(e);
+            }
+        };
     if named && taken.is_empty() {
         return place_dir(work, &dest, renamed);
     }
-    let placed = move_into(work, &dest, &taken, renamed)?;
+    let placed = move_into(
+        work,
+        &dest,
+        &taken,
+        &approved_targets,
+        opts.recovery_dir.as_deref(),
+        Some(&opts.warnings),
+        renamed,
+    )?;
     let _ = fs::remove_dir(work);
     Ok(match placed.as_slice() {
         [folder] if place == Place::Smart && one_folder => folder.clone(),
@@ -2267,6 +3020,9 @@ fn move_into(
     from: &Path,
     to: &Path,
     taken: &HashMap<PathBuf, Taken>,
+    approved_targets: &HashMap<PathBuf, (u32, u32, u32)>,
+    recovery_dir: Option<&Path>,
+    warnings: Option<&WarningLog>,
     renamed: &mut u64,
 ) -> Result<Vec<PathBuf>> {
     let mut placed = Vec::new();
@@ -2277,7 +3033,13 @@ fn move_into(
             let _ = fs::remove_file(&src);
             continue;
         } else if answer == Some(&Taken::Replace) {
-            put_over(&src, &dst)?;
+            let Some(&approved_id) = approved_targets.get(&dst) else {
+                anyhow::bail!(
+                    "Cannot replace '{}' without an approved target file identity",
+                    dst.display()
+                );
+            };
+            put_over_with_recovery(&src, &dst, Some(approved_id), recovery_dir, warnings)?;
             dst
         } else if !is_dir {
             let dst = renamed_as(answer, dst);
@@ -2290,7 +3052,15 @@ fn move_into(
         } else if fs::symlink_metadata(&dst)
             .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
         {
-            move_into(&src, &dst, taken, renamed)?;
+            move_into(
+                &src,
+                &dst,
+                taken,
+                approved_targets,
+                recovery_dir,
+                warnings,
+                renamed,
+            )?;
             let _ = fs::remove_dir(&src);
             dst
         } else {
@@ -2311,7 +3081,8 @@ fn place_dir(from: &Path, to: &Path, renamed: &mut u64) -> Result<PathBuf> {
     fs::create_dir(&at).with_context(|| {
         crate::tr::tr("Klasör oluşturulamadı: {path}").replace("{path}", &at.display().to_string())
     })?;
-    move_into(from, &at, &HashMap::new(), renamed)?;
+    let empty_ids = HashMap::new();
+    move_into(from, &at, &HashMap::new(), &empty_ids, None, None, renamed)?;
     let _ = fs::remove_dir(from);
     Ok(at)
 }
@@ -2603,7 +3374,11 @@ fn extract_tar(
         .only(Only::new(opts));
     let mut ar = tar::Archive::new(open_stream(kind, archive, counter)?);
     // small files are written by a pool while the stream keeps decoding (see parwrite)
-    let pw = parwrite::ParWriter::new(parwrite::threads(), current_zone_id());
+    let pw = parwrite::ParWriter::new_with_warnings(
+        parwrite::threads(),
+        current_zone_id(),
+        current_job_warnings(),
+    );
     let packed_len = ARCHIVE_PACKED_LEN.with(|c| c.get());
     let explicit_max = EXPLICIT_MAX.with(|c| c.get());
     // bytes of the small members already handed to the pool (those writers never see `Options`)

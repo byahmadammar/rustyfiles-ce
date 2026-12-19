@@ -50,6 +50,7 @@ struct Shared {
     /// Folders already created.
     made: Mutex<HashSet<PathBuf>>,
     zone: Option<std::sync::Arc<[u8]>>,
+    warnings: Option<crate::WarningLog>,
 }
 
 pub(crate) struct ParWriter {
@@ -61,12 +62,13 @@ pub(crate) struct ParWriter {
 /// Stages `data` into an exclusive hidden sibling `.rfpart`, calls `sync_data()`, applies optional
 /// NTFS `:Zone.Identifier:$DATA`, and commits atomically without overwriting existing targets.
 /// Returns whether the name had to change.
-pub(crate) fn write_new(
+pub(crate) fn write_new_with_warnings(
     wanted: &Path,
     data: &[u8],
     mtime: Option<SystemTime>,
     made: &Mutex<HashSet<PathBuf>>,
     zone: Option<&[u8]>,
+    warnings: Option<&crate::WarningLog>,
 ) -> Result<bool> {
     // each folder once (asking the file system again per file costs two calls through the
     // antivirus filter)
@@ -100,13 +102,35 @@ pub(crate) fn write_new(
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    crate::commit_staged_rfpart(&part, wanted, false, zone)
+    crate::commit_staged_rfpart_with_ctx(&part, wanted, false, None, zone, None, warnings)
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn write_new(
+    wanted: &Path,
+    data: &[u8],
+    mtime: Option<SystemTime>,
+    made: &Mutex<HashSet<PathBuf>>,
+    zone: Option<&[u8]>,
+) -> Result<bool> {
+    write_new_with_warnings(wanted, data, mtime, made, zone, None)
 }
 
 impl ParWriter {
+    #[cfg(test)]
     pub(crate) fn new(threads: usize, zone: Option<std::sync::Arc<[u8]>>) -> Self {
+        Self::new_with_warnings(threads, zone, None)
+    }
+
+    pub(crate) fn new_with_warnings(
+        threads: usize,
+        zone: Option<std::sync::Arc<[u8]>>,
+        warnings: Option<crate::WarningLog>,
+    ) -> Self {
         let sh = Arc::new(Shared {
             zone,
+            warnings,
             ..Shared::default()
         });
         let (tx, rx) = sync_channel::<Job>(1024);
@@ -206,12 +230,13 @@ fn worker(rx: &Mutex<Receiver<Job>>, sh: &Shared) {
         };
         let n = job.data.len() as u64;
         if !sh.stop.load(Ordering::Relaxed) && !sh.failed.load(Ordering::Relaxed) {
-            match write_new(
+            match write_new_with_warnings(
                 &job.wanted,
                 &job.data,
                 job.mtime,
                 &sh.made,
                 sh.zone.as_deref(),
+                sh.warnings.as_ref(),
             ) {
                 Ok(renamed) => {
                     sh.files.fetch_add(1, Ordering::Relaxed);

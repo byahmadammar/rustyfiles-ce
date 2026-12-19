@@ -2387,7 +2387,10 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
         if t.cancel.load(Ordering::Relaxed) {
             return Ok(false);
         }
-        let opts = crate::archive_view::options(&archive);
+        let mut opts = crate::archive_view::options(&archive);
+        let job_warnings = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        opts.warnings = job_warnings.clone();
+        opts.recovery_dir = crate::settings::recovery_dir();
         let (into, place) = match &to {
             ExtractTo::Here => (parent.clone(), Place::Folder),
             ExtractTo::Named => (parent.clone(), Place::Named),
@@ -2401,11 +2404,11 @@ fn extract_now(cx: &mut App, archive: std::path::PathBuf, to: ExtractTo) {
         let mut prog = archive_progress(&t);
         let stop = || cancel.load(Ordering::Relaxed);
         let mut ask = |found: &[rf_archive::Clash]| ask_taken(&t, taken, &archive, found);
-        let _ = rf_archive::drain_metadata_warnings();
-        match rf_archive::extract_asking(&archive, &into, place, &opts, &mut ask, &mut prog, &stop)
-        {
+        let res = rf_archive::extract_asking(&archive, &into, place, &opts, &mut ask, &mut prog, &stop);
+        // Surface job-scoped metadata warnings on BOTH Ok and Err (A09).
+        *meta_warns.lock() = job_warnings.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or_default();
+        match res {
             Ok((_, result)) => {
-                *meta_warns.lock() = rf_archive::drain_metadata_warnings();
                 *made2.lock() = (result != parent).then_some(result);
                 Ok(true)
             }

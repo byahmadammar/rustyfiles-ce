@@ -99,6 +99,8 @@ struct Shared<'a> {
     packed_len: u64,
     explicit_max: bool,
     zone: Option<std::sync::Arc<[u8]>>,
+    warnings: Option<crate::WarningLog>,
+    recovery_dir: Option<PathBuf>,
     done: AtomicU64,
     cancel: AtomicBool,
     stats: Mutex<ExtractStats>,
@@ -275,8 +277,16 @@ impl rarchive::Sink for DiskSink<'_> {
             })?;
         }
         let expected_id = if over {
-            match crate::capture_regular_file_id(&wanted) {
-                Ok(id) => id,
+            match crate::lookup_approved_target_id(&wanted) {
+                Ok((id, from_approval)) => {
+                    if from_approval && id.is_none() {
+                        return Err(self.fail(anyhow::anyhow!(
+                            "Approved destination '{}' is missing; replacement aborted",
+                            wanted.display()
+                        )));
+                    }
+                    id
+                }
                 Err(x) => return Err(self.fail(x)),
             }
         } else {
@@ -362,12 +372,14 @@ impl rarchive::Sink for DiskSink<'_> {
             )));
         }
         drop(file);
-        let renamed = match crate::commit_staged_rfpart_checked(
+        let renamed = match crate::commit_staged_rfpart_with_ctx(
             &part,
             &o.wanted,
             o.over,
             o.expected_id,
             self.sh.zone.as_deref(),
+            self.sh.recovery_dir.as_deref(),
+            self.sh.warnings.as_ref(),
         ) {
             Ok(r) => r,
             Err(x) => return Err(self.fail(x)),
@@ -487,6 +499,8 @@ pub(crate) fn extract(
         room(total, free.map(|f| f.saturating_add(taken)))?;
     }
     let zone = crate::current_zone_id();
+    let warnings = crate::current_job_warnings();
+    let recovery_dir = crate::current_recovery_dir();
     let sh = Shared {
         dest,
         only,
@@ -494,6 +508,8 @@ pub(crate) fn extract(
         packed_len: crate::ARCHIVE_PACKED_LEN.with(|c| c.get()),
         explicit_max: crate::EXPLICIT_MAX.with(|c| c.get()),
         zone: zone.clone(),
+        warnings: warnings.clone(),
+        recovery_dir,
         done: AtomicU64::new(0),
         // a cancel that is already pending stops the first member
         cancel: AtomicBool::new(cancelled()),
@@ -511,8 +527,9 @@ pub(crate) fn extract(
         });
     };
     // a solid archive decodes on one thread, which would also create every file, one by one
-    let pool = (a.is_solid() && small > 1)
-        .then(|| parwrite::ParWriter::new(parwrite::threads().min(small), zone));
+    let pool = (a.is_solid() && small > 1).then(|| {
+        parwrite::ParWriter::new_with_warnings(parwrite::threads().min(small), zone, warnings)
+    });
     let result = std::thread::scope(|s| {
         let (tx, rx) = std::sync::mpsc::channel();
         let (a, sh) = (&a, &sh);
